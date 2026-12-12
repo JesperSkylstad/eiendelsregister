@@ -48,3 +48,8 @@ Når innlogging er på, trenger du ikke lenger APP_PASSWORD. Du kan la det stå,
 - **«Du må logge inn først» når du gjenkjenner:** sjekk at e-posten din står i ALLOWED_EMAILS.
 - **Bekreftelseslenken åpner feil side:** sjekk Site URL i steg 3.
 - **Listen er tom etter innlogging:** sjekk at SQL-en i steg 2 ble kjørt uten feil.
+
+## Utlån
+
+Kjør også `supabase/laan.sql` i SQL Editor (etter `schema.sql`). Den lager tabellen for låneforespørsler.
+Husk å legge inn e-postene til husstanden i tabellen `husstand` (se nederst i `schema.sql`).

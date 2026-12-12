@@ -36,7 +36,11 @@ const FIELDS = "id,navn,kategori,merke,verdi,tilstand,rom,aar,beskrivelse,bilde,
 const cloudStore = (sb, uid) => ({
   // Bare egne ting her; andres utlånsting hentes for seg (lendable).
   all: async () => { const { data, error } = await sb.from("items").select(FIELDS).eq("user_id", uid).order("lagret", { ascending: false }); if (error) throw error; return data; },
-  lendable: async () => { const { data, error } = await sb.from("items").select(FIELDS).eq("utlan", true).neq("user_id", uid).order("lagret", { ascending: false }); if (error) throw error; return data; },
+  lendable: async () => { const { data, error } = await sb.from("items").select(FIELDS + ",user_id").eq("utlan", true).neq("user_id", uid).order("lagret", { ascending: false }); if (error) throw error; return data; },
+  loans: async () => { const { data, error } = await sb.from("laan").select("*").order("opprettet", { ascending: false }); if (error) throw error; return data; },
+  requestLoan: async (it) => { const { error } = await sb.from("laan").insert({ item_id: it.id, eier_id: it.user_id, eier_email: it.eier, navn: it.navn }); if (error) throw error; },
+  answerLoan: async (id, status) => { const { error } = await sb.from("laan").update({ status, besvart: new Date().toISOString() }).eq("id", id); if (error) throw error; },
+  cancelLoan: async (id) => { const { error } = await sb.from("laan").delete().eq("id", id); if (error) throw error; },
   setLend: async (id, utlan) => { const { error } = await sb.from("items").update({ utlan }).eq("id", id); if (error) throw error; },
   put: async (it) => { const { error } = await sb.from("items").upsert(it); if (error) throw error; },
   del: async (id) => { const { error } = await sb.from("items").delete().eq("id", id); if (error) throw error; },
@@ -278,7 +282,7 @@ function render() {
   const top = Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 5);
   $("cats").innerHTML = tot ? top.map(([c, v]) => `<div>${esc(c)} · ${kr(v)}<div class="bar"><i style="width:${(v / tot * 100).toFixed(1)}%"></i></div></div>`).join("") : "";
   const vis = items.filter((i) => (!fc || i.kategori === fc) && (!q || [i.navn, i.merke, i.rom, i.beskrivelse, i.kategori].join(" ").toLowerCase().includes(q)));
-  $("list").innerHTML = vis.length ? vis.map((i) => `<li class="it">${i.bilde?.startsWith("data:image/") ? `<img alt="" src="${esc(i.bilde)}">` : `<div class="ph"></div>`}<div><div class="nm">${esc(i.navn)}</div><div class="meta">${esc([i.kategori, i.merke, i.tilstand, i.rom].filter(Boolean).join(" · "))}</div>${i.beskrivelse ? `<div class="meta">${esc(i.beskrivelse)}</div>` : ""}</div><div class="val">${kr(i.verdi)}${session ? `<button data-lend="${esc(i.id)}" class="${i.utlan ? "on" : ""}" aria-pressed="${!!i.utlan}">${i.utlan ? "Til utlån ✓" : "Lån ut"}</button>` : ""}<button data-del="${esc(i.id)}" aria-label="Slett ${esc(i.navn)}">Slett</button></div></li>`).join("")
+  $("list").innerHTML = vis.length ? vis.map((i) => `<li class="it">${i.bilde?.startsWith("data:image/") ? `<img alt="" src="${esc(i.bilde)}">` : `<div class="ph"></div>`}<div><div class="nm">${esc(i.navn)}</div><div class="meta">${esc([i.kategori, i.merke, i.tilstand, i.rom].filter(Boolean).join(" · "))}</div>${(() => { const l = loans.find((x) => x.item_id === i.id && x.status === "godkjent"); return l ? `<div class="meta"><b>Utlånt til ${who(l.laaner_email)}</b></div>` : ""; })()}${i.beskrivelse ? `<div class="meta">${esc(i.beskrivelse)}</div>` : ""}</div><div class="val">${kr(i.verdi)}${session ? `<button data-lend="${esc(i.id)}" class="${i.utlan ? "on" : ""}" aria-pressed="${!!i.utlan}">${i.utlan ? "Til utlån ✓" : "Lån ut"}</button>` : ""}<button data-del="${esc(i.id)}" aria-label="Slett ${esc(i.navn)}">Slett</button></div></li>`).join("")
     : `<li class="empty">${items.length ? "Ingen treff." : "Ingen eiendeler ennå. Ta et bilde for å starte."}</li>`;
 }
 
@@ -322,18 +326,78 @@ async function load() {
   render();
   fillRooms();
   updateAccount();
-  loadLendable();
+  loadLan();
 }
 
-// Ting andre i husstanden har merket «til utlån».
-async function loadLendable() {
-  const show = (html) => { $("lendSec").hidden = !html; $("lend").innerHTML = html || ""; };
-  if (!session || !store.lendable) return show("");
-  try {
-    const list = await store.lendable();
-    show(list.map((i) => `<li class="it">${i.bilde?.startsWith("data:image/") ? `<img alt="" src="${esc(i.bilde)}">` : `<div class="ph"></div>`}<div><div class="nm">${esc(i.navn)}</div><div class="meta">${esc([i.kategori, i.merke, i.tilstand].filter(Boolean).join(" · "))}</div><div class="meta">Eies av ${esc((i.eier || "ukjent").split("@")[0])}</div></div><div class="val">${kr(i.verdi)}</div></li>`).join(""));
-  } catch { show(""); }
+// --- Utlån-fanen ---
+let loans = [], avail = [];
+const who = (e) => esc((e || "ukjent").split("@")[0]);
+const dato = (t) => t ? new Date(t).toLocaleDateString("nb-NO", { day: "numeric", month: "short" }) : "";
+const thumb = (b) => b?.startsWith("data:image/") ? `<img alt="" src="${esc(b)}">` : `<div class="ph"></div>`;
+const row = (img, nm, meta, btns = "") => `<li class="it">${img}<div><div class="nm">${esc(nm)}</div><div class="meta">${meta}</div></div><div class="val">${btns}</div></li>`;
+
+function showTab(t) {
+  const lan = t === "lan" && !!session;
+  $("tabMine").hidden = lan; $("tabLan").hidden = !lan;
+  $("t_mine").setAttribute("aria-selected", !lan); $("t_lan").setAttribute("aria-selected", lan);
+  if (lan) loadLan();
 }
+$("t_mine").onclick = () => showTab("mine");
+$("t_lan").onclick = () => showTab("lan");
+
+async function loadLan() {
+  $("tabs").hidden = !session;
+  if (!session || !store.loans) { loans = []; avail = []; showTab("mine"); return; }
+  try {
+    [loans, avail] = await Promise.all([store.loans(), store.lendable()]);
+    $("lanSt").textContent = "";
+  } catch { $("lanSt").textContent = "Fikk ikke hentet utlån. Prøv igjen."; }
+  renderLan(); render();
+}
+
+function renderLan() {
+  const me = session?.user.id;
+  const bilde = (id) => (items.find((i) => i.id === id) || avail.find((i) => i.id === id))?.bilde;
+  const req = loans.filter((l) => l.eier_id === me && l.status === "ventende");
+  const out = loans.filter((l) => l.eier_id === me && l.status === "godkjent");
+  const inn = loans.filter((l) => l.laaner_id === me && l.status === "godkjent");
+  const mine = (id) => loans.find((l) => l.item_id === id && l.laaner_id === me && ["ventende", "godkjent", "avslatt"].includes(l.status));
+  $("lanBadge").hidden = !req.length; $("lanBadge").textContent = req.length;
+  $("lanReq").hidden = !req.length;
+  $("l_req").innerHTML = req.map((l) => row(thumb(bilde(l.item_id)), l.navn, `${who(l.laaner_email)} vil låne · ${dato(l.opprettet)}`,
+    `<button class="p" data-ans="godkjent" data-id="${esc(l.id)}">Godkjenn</button><button data-ans="avslatt" data-id="${esc(l.id)}">Avslå</button>`)).join("");
+  $("lanOut").hidden = !out.length;
+  $("l_out").innerHTML = out.map((l) => row(thumb(bilde(l.item_id)), l.navn, `Lånt ut til <b>${who(l.laaner_email)}</b> siden ${dato(l.besvart)}`,
+    `<button data-ans="levert" data-id="${esc(l.id)}">Levert tilbake</button>`)).join("");
+  $("lanIn").hidden = !inn.length;
+  $("l_borrow").innerHTML = inn.map((l) => row(thumb(bilde(l.item_id)), l.navn, `Lånt av ${who(l.eier_email)} siden ${dato(l.besvart)}`)).join("");
+  $("l_avail").innerHTML = avail.length ? avail.map((i) => {
+    const l = mine(i.id);
+    const meta = esc([i.kategori, i.tilstand].filter(Boolean).join(" · ")) + ` · eies av ${who(i.eier)}`;
+    const btn = !l ? `<button class="p" data-req="${esc(i.id)}">Be om å få låne</button>`
+      : l.status === "ventende" ? `<span class="meta">Venter på svar</span><button data-cancel="${esc(l.id)}">Trekk</button>`
+      : l.status === "godkjent" ? `<span class="meta">Du låner denne</span>`
+      : `<span class="meta">Avslått</span><button class="p" data-req="${esc(i.id)}">Spør igjen</button>`;
+    return row(thumb(i.bilde), i.navn, meta, btn);
+  }).join("") : `<li class="empty">Ingen andre har merket noe til utlån ennå.</li>`;
+}
+
+$("tabLan").onclick = async (e) => {
+  const b = e.target.closest("button[data-ans],button[data-req],button[data-cancel]");
+  if (!b) return;
+  b.disabled = true;
+  try {
+    if (b.dataset.ans) await store.answerLoan(b.dataset.id, b.dataset.ans);
+    else if (b.dataset.cancel) await store.cancelLoan(b.dataset.cancel);
+    else {
+      // «Spør igjen» etter avslag: fjern ikke det gamle avslaget, bare send en ny forespørsel.
+      await store.requestLoan(avail.find((i) => i.id === b.dataset.req));
+    }
+  } catch (err) {
+    $("lanSt").textContent = /duplicate|unique/i.test(err?.message || "") ? "Den er allerede forespurt eller utlånt." : "Det gikk ikke. Prøv igjen.";
+  }
+  await loadLan();
+};
 
 async function updateAccount() {
   if (!sb) return;
