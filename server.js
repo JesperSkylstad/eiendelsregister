@@ -6,16 +6,34 @@ import { identify, InputError } from "./identify.js";
 
 const digest = (s) => createHash("sha256").update(String(s)).digest();
 
-// Krever riktig passord (APP_PASSWORD) før bilder sendes til Claude,
-// så ingen andre kan bruke opp API-kredittene dine.
-export function requirePassword(password) {
-  if (!password) return (_req, _res, next) => next();
-  const want = digest(password);
-  return (req, res, next) => {
-    let got = req.get("x-app-password");
-    try { got = got && decodeURIComponent(got); } catch { got = ""; }
-    if (got && timingSafeEqual(digest(got), want)) return next();
-    res.status(401).json({ error: "Feil eller manglende passord." });
+// Sjekker en Supabase-innlogging mot Supabase sitt auth-API.
+export function supabaseVerifier({ url, key, allowedEmails = [] }, fetchFn = fetch) {
+  if (!url || !key) return null;
+  const allowed = allowedEmails.map((e) => e.trim().toLowerCase()).filter(Boolean);
+  return async (token) => {
+    const r = await fetchFn(`${url.replace(/\/$/, "")}/auth/v1/user`, { headers: { apikey: key, authorization: `Bearer ${token}` } });
+    if (!r.ok) return false;
+    const user = await r.json();
+    return allowed.length === 0 || allowed.includes(String(user.email || "").toLowerCase());
+  };
+}
+
+// Gjenkjenning krever enten gyldig innlogging (Supabase) eller riktig APP_PASSWORD,
+// så ingen andre kan bruke opp API-kredittene dine. Er ingen av dem satt opp, er den åpen.
+export function requireAccess({ password, verifyToken }) {
+  if (!password && !verifyToken) return (_req, _res, next) => next();
+  const want = password && digest(password);
+  return async (req, res, next) => {
+    const auth = req.get("authorization") || "";
+    if (verifyToken && auth.startsWith("Bearer ")) {
+      try { if (await verifyToken(auth.slice(7))) return next(); } catch (e) { console.error("Supabase-sjekk feilet", e.message); }
+    }
+    if (want) {
+      let got = req.get("x-app-password");
+      try { got = got && decodeURIComponent(got); } catch { got = ""; }
+      if (got && timingSafeEqual(digest(got), want)) return next();
+    }
+    res.status(401).json({ error: verifyToken ? "Du må logge inn først." : "Feil eller manglende passord." });
   };
 }
 
@@ -30,15 +48,27 @@ export function rateLimit(max, windowMs = 60 * 60 * 1000) {
   };
 }
 
-export function createApp({ identifyFn = identify, password = process.env.APP_PASSWORD, maxPerHour = Number(process.env.MAX_PER_HOUR) || 60 } = {}) {
+export function createApp({
+  identifyFn = identify,
+  password = process.env.APP_PASSWORD,
+  maxPerHour = Number(process.env.MAX_PER_HOUR) || 60,
+  supabase = { url: process.env.SUPABASE_URL, key: process.env.SUPABASE_KEY, allowedEmails: (process.env.ALLOWED_EMAILS || "").split(",") },
+  verifyToken = supabaseVerifier(supabase),
+} = {}) {
   const app = express();
   app.set("trust proxy", 1);
   app.use(express.json({ limit: "8mb" }));
   app.use(express.static(fileURLToPath(new URL("./public", import.meta.url))));
+  app.get("/vendor/supabase.js", (_req, res) => res.sendFile(fileURLToPath(new URL("./node_modules/@supabase/supabase-js/dist/umd/supabase.js", import.meta.url))));
 
-  app.get("/api/health", (_req, res) => res.json({ ok: true, passwordRequired: Boolean(password) }));
+  // Offentlige verdier appen trenger for å snakke med Supabase (nøkkelen er den publiserbare).
+  app.get("/api/config", (_req, res) => res.json(
+    supabase.url && supabase.key ? { supabaseUrl: supabase.url, supabaseKey: supabase.key } : {},
+  ));
 
-  app.post("/api/identify", requirePassword(password), rateLimit(maxPerHour), async (req, res) => {
+  app.get("/api/health", (_req, res) => res.json({ ok: true, passwordRequired: Boolean(password), loginEnabled: Boolean(verifyToken) }));
+
+  app.post("/api/identify", requireAccess({ password, verifyToken }), rateLimit(maxPerHour), async (req, res) => {
     try {
       res.json(await identifyFn(req.body ?? {}));
     } catch (err) {
@@ -65,6 +95,6 @@ export function createApp({ identifyFn = identify, password = process.env.APP_PA
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 3000;
-  if (!process.env.APP_PASSWORD) console.warn("ADVARSEL: APP_PASSWORD er ikke satt. Alle med lenken kan bruke API-kredittene dine.");
+  if (!process.env.APP_PASSWORD && !process.env.SUPABASE_URL) console.warn("ADVARSEL: Verken APP_PASSWORD eller Supabase er satt opp. Alle med lenken kan bruke API-kredittene dine.");
   createApp().listen(port, () => console.log(`Eiendelsregister kjører på http://localhost:${port}`));
 }

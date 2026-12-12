@@ -8,8 +8,8 @@ const EMPTY_DROP = $("dropIn").innerHTML;
 $("f_cat").innerHTML = CATS.map((c) => `<option>${c}</option>`).join("");
 $("fc").innerHTML += CATS.map((c) => `<option>${c}</option>`).join("");
 
-// --- Lagring i IndexedDB (bare på denne enheten) ---
-const store = (() => {
+// --- Lokal lagring i IndexedDB (brukes når du ikke er logget inn) ---
+const localStore = (() => {
   let dbp;
   const open = () => dbp ??= new Promise((res, rej) => {
     const r = indexedDB.open("eiendelsregister", 1);
@@ -33,6 +33,15 @@ const store = (() => {
   };
 })();
 
+// --- Skylagring i Supabase (når du er logget inn) ---
+const FIELDS = "id,navn,kategori,merke,verdi,tilstand,rom,aar,beskrivelse,bilde,lagret";
+const cloudStore = (sb) => ({
+  all: async () => { const { data, error } = await sb.from("items").select(FIELDS).order("lagret", { ascending: false }); if (error) throw error; return data; },
+  put: async (it) => { const { error } = await sb.from("items").upsert(it); if (error) throw error; },
+  del: async (id) => { const { error } = await sb.from("items").delete().eq("id", id); if (error) throw error; },
+});
+
+let sb = null, session = null, store = localStore;
 let img = null, thumb = null, items = [];
 const PW_KEY = "eiendeler-passord";
 const getPw = () => { try { return localStorage.getItem(PW_KEY) || ""; } catch { return ""; } };
@@ -105,11 +114,18 @@ $("go").onclick = async () => {
   try {
     const res = await fetch("api/identify", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-app-password": encodeURIComponent(getPw()) },
+      headers: {
+        "content-type": "application/json",
+        "x-app-password": encodeURIComponent(getPw()),
+        ...(session && { authorization: `Bearer ${session.access_token}` }),
+      },
       body: JSON.stringify({ image: img.split(",")[1], mediaType: "image/jpeg" }),
     });
     const data = await res.json().catch(() => ({}));
-    if (res.status === 401) { $("pw").hidden = false; $("pw_in").focus(); st("Skriv inn passordet for appen først.", 1); return; }
+    if (res.status === 401) {
+      if (sb && !session) { st("Logg inn først (under «Mine eiendeler»).", 1); $("l_email").focus(); return; }
+      $("pw").hidden = false; $("pw_in").focus(); st("Skriv inn passordet for appen først.", 1); return;
+    }
     if (!res.ok) throw new Error(data.error || "Gjenkjenningen feilet.");
     showForm(data); st("Forslag klart. Sjekk feltene og lagre.");
   } catch (e) {
@@ -164,8 +180,76 @@ $("csv").onclick = () => {
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
 
-$("where").textContent = "Lagres bare på denne enheten. Last ned CSV jevnlig som sikkerhetskopi.";
-store.all().then((all) => { items = all.sort((a, b) => b.lagret.localeCompare(a.lagret)); render(); })
-  .catch(() => { $("where").textContent = "Lagring er ikke tilgjengelig i denne nettleseren."; render(); });
+async function load() {
+  try {
+    items = (await store.all()).sort((a, b) => b.lagret.localeCompare(a.lagret));
+    $("where").textContent = session
+      ? "Lagres på brukeren din og synkes mellom enhetene dine."
+      : "Lagres bare på denne enheten. Last ned CSV jevnlig som sikkerhetskopi.";
+  } catch {
+    items = [];
+    $("where").textContent = "Fikk ikke hentet listen. Sjekk nettet og prøv igjen.";
+  }
+  render();
+  updateAccount();
+}
+
+async function updateAccount() {
+  if (!sb) return;
+  $("acct").hidden = false;
+  $("login").hidden = !!session;
+  $("acctBtns").hidden = !session;
+  $("acctTxt").textContent = session
+    ? `Innlogget som ${session.user.email}.`
+    : "Logg inn for å lagre listen på brukeren din, så finner du den igjen på alle enheter.";
+  $("migrate").hidden = true;
+  if (session) {
+    const local = await localStore.all().catch(() => []);
+    if (local.length) {
+      $("migrate").hidden = false;
+      $("migrate").textContent = `Flytt ${local.length} lokale eiendeler hit`;
+    }
+  }
+}
+
+$("login").onsubmit = async (e) => {
+  e.preventDefault();
+  const { error } = await sb.auth.signInWithPassword({ email: $("l_email").value.trim(), password: $("l_pw").value });
+  if (error) $("acctTxt").textContent = error.message === "Invalid login credentials" ? "Feil e-post eller passord." : `Kunne ikke logge inn: ${error.message}`;
+};
+$("l_up").onclick = async () => {
+  if (!$("login").reportValidity()) return;
+  const { data, error } = await sb.auth.signUp({ email: $("l_email").value.trim(), password: $("l_pw").value, options: { emailRedirectTo: location.origin + location.pathname } });
+  if (error) { $("acctTxt").textContent = `Kunne ikke opprette konto: ${error.message}`; return; }
+  if (!data.session) $("acctTxt").textContent = "Sjekk e-posten din og trykk på lenken for å bekrefte kontoen. Logg så inn her.";
+};
+$("logout").onclick = () => sb.auth.signOut();
+$("migrate").onclick = async () => {
+  $("migrate").disabled = true;
+  try {
+    const local = await localStore.all();
+    for (const it of local) { await store.put(it); await localStore.del(it.id); }
+    await load();
+  } catch { $("acctTxt").textContent = "Flyttingen stoppet. Det som ikke ble flyttet ligger fortsatt lokalt, så du kan prøve igjen."; }
+  finally { $("migrate").disabled = false; }
+};
+
+async function start() {
+  try {
+    const cfg = await fetch("api/config").then((r) => r.json());
+    if (cfg.supabaseUrl && window.supabase) {
+      sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey);
+      session = (await sb.auth.getSession()).data.session;
+      store = session ? cloudStore(sb) : localStore;
+      sb.auth.onAuthStateChange((_ev, s) => {
+        const changed = (s?.user?.id) !== (session?.user?.id);
+        session = s; store = s ? cloudStore(sb) : localStore;
+        if (changed) load();
+      });
+    }
+  } catch { /* uten nett eller uten Supabase: bruk lokal lagring */ }
+  load();
+}
+start();
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

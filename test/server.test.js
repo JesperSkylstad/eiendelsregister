@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createApp } from "../server.js";
+import { createApp, supabaseVerifier } from "../server.js";
 import { identify, validateImage, InputError, requestParams } from "../identify.js";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -37,7 +37,7 @@ test("identify gir 422 ved avslag", async () => {
 });
 
 test("API: 400 ved ugyldig bilde, 200 ved suksess", async () => {
-  await withServer({ password: "", identifyFn: (b) => identify(b, { beta: { messages: { create: async () => ({ stop_reason: "end_turn", content: [{ type: "text", text: '{"navn":"x","sikkerhet":0.5,"verdi_nok":1}' }] }) } } }) }, async (url) => {
+  await withServer({ password: "", verifyToken: null, identifyFn: (b) => identify(b, { beta: { messages: { create: async () => ({ stop_reason: "end_turn", content: [{ type: "text", text: '{"navn":"x","sikkerhet":0.5,"verdi_nok":1}' }] }) } } }) }, async (url) => {
     assert.equal((await post(url, { image: "", mediaType: "image/png" })).status, 400);
     const ok = await post(url, { image: PNG, mediaType: "image/png" });
     assert.equal(ok.status, 200);
@@ -56,7 +56,7 @@ test("modellvalg: fallback bare for modeller som støtter det", () => {
 });
 
 test("API: passord kreves når APP_PASSWORD er satt", async () => {
-  await withServer({ password: "hemmelig æøå", identifyFn: async () => ({ navn: "ok" }) }, async (url) => {
+  await withServer({ password: "hemmelig æøå", verifyToken: null, identifyFn: async () => ({ navn: "ok" }) }, async (url) => {
     assert.equal((await post(url, { image: PNG, mediaType: "image/png" })).status, 401);
     assert.equal((await post(url, { image: PNG, mediaType: "image/png" }, "feil")).status, 401);
     assert.equal((await post(url, { image: PNG, mediaType: "image/png" }, "hemmelig æøå")).status, 200);
@@ -65,10 +65,51 @@ test("API: passord kreves når APP_PASSWORD er satt", async () => {
 });
 
 test("API: grense per time", async () => {
-  await withServer({ password: "", maxPerHour: 2, identifyFn: async () => ({ navn: "ok" }) }, async (url) => {
+  await withServer({ password: "", verifyToken: null, maxPerHour: 2, identifyFn: async () => ({ navn: "ok" }) }, async (url) => {
     const body = { image: PNG, mediaType: "image/png" };
     assert.equal((await post(url, body)).status, 200);
     assert.equal((await post(url, body)).status, 200);
     assert.equal((await post(url, body)).status, 429);
   });
+});
+
+test("API: Supabase-innlogging gir tilgang, ugyldig token avvises", async () => {
+  const verifyToken = async (t) => t === "god";
+  await withServer({ password: "", verifyToken, identifyFn: async () => ({ navn: "ok" }) }, async (url) => {
+    const body = JSON.stringify({ image: PNG, mediaType: "image/png" });
+    const call = (h) => fetch(url + "/api/identify", { method: "POST", headers: { "content-type": "application/json", ...h }, body });
+    assert.equal((await call({})).status, 401);
+    assert.equal((await call({ authorization: "Bearer darlig" })).status, 401);
+    assert.equal((await call({ authorization: "Bearer god" })).status, 200);
+  });
+});
+
+test("API: passord virker fortsatt når innlogging også er satt opp", async () => {
+  await withServer({ password: "pw", verifyToken: async () => false, identifyFn: async () => ({ navn: "ok" }) }, async (url) => {
+    assert.equal((await post(url, { image: PNG, mediaType: "image/png" }, "pw")).status, 200);
+  });
+});
+
+test("API: config gir Supabase-verdier bare når de er satt", async () => {
+  await withServer({ password: "", supabase: {}, verifyToken: null }, async (url) => {
+    assert.deepEqual(await (await fetch(url + "/api/config")).json(), {});
+    assert.equal((await fetch(url + "/vendor/supabase.js")).status, 200);
+  });
+  await withServer({ password: "", supabase: { url: "https://x.supabase.co", key: "pub" }, verifyToken: null }, async (url) => {
+    assert.deepEqual(await (await fetch(url + "/api/config")).json(), { supabaseUrl: "https://x.supabase.co", supabaseKey: "pub" });
+  });
+});
+
+test("supabaseVerifier sjekker e-post mot ALLOWED_EMAILS", async () => {
+  const fake = (email, ok = true) => async (u, opts) => {
+    assert.equal(u, "https://x.supabase.co/auth/v1/user");
+    assert.equal(opts.headers.authorization, "Bearer tok");
+    return { ok, json: async () => ({ email }) };
+  };
+  const cfg = { url: "https://x.supabase.co/", key: "k", allowedEmails: ["Meg@Example.com", ""] };
+  assert.equal(await supabaseVerifier(cfg, fake("meg@example.com"))("tok"), true);
+  assert.equal(await supabaseVerifier(cfg, fake("annen@example.com"))("tok"), false);
+  assert.equal(await supabaseVerifier(cfg, fake("meg@example.com", false))("tok"), false);
+  assert.equal(await supabaseVerifier({ ...cfg, allowedEmails: [] }, fake("hvem@som.helst"))("tok"), true);
+  assert.equal(supabaseVerifier({}), null);
 });

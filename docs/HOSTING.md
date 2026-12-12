@@ -44,4 +44,4 @@ Hver gang noe slås sammen til `main` på GitHub, oppdaterer Render appen automa
 
 ## Viktig å vite
 
-Eiendelene lagres bare på telefonen eller nettleseren du bruker. Last ned CSV av og til som sikkerhetskopi.
+Uten innlogging lagres eiendelene bare på telefonen eller nettleseren du bruker. Se [SUPABASE.md](SUPABASE.md) for å lagre dem på brukeren din.

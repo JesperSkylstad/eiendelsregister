@@ -31,6 +31,7 @@ button.p{background:var(--acc);border-color:var(--acc);color:#fff}
 button:disabled{opacity:.5;cursor:default}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,.drop:focus-visible{outline:3px solid var(--acc2);outline-offset:2px}
 .row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.acct{margin:12px 0;padding:14px;border-radius:12px;background:var(--card)}.acct p{margin:0}.login{grid-template-columns:minmax(0,1fr) minmax(0,1fr);margin-top:10px}.login .row{grid-column:1/-1}@media(max-width:600px){.login{grid-template-columns:minmax(0,1fr)}}
 .pw{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin-top:14px}.pw label{flex:1 1 200px}
 form{display:grid;gap:12px;margin-top:20px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 form .f{grid-column:1/-1}
@@ -60,7 +61,7 @@ li.it img,li.it .ph{width:72px;height:72px;object-fit:cover;border-radius:8px;ba
 <body>
 <header><div class="w">
 <h1>Eiendelsregister</h1>
-<p>Ta eller last opp et bilde av en ting. Claude gjenkjenner den, foreslår kategori og verdi, og du lagrer den i listen. Alt lagres bare på denne enheten.</p>
+<p>Ta eller last opp et bilde av en ting. Claude gjenkjenner den, foreslår kategori og verdi, og du lagrer den i listen. Logg inn for å lagre listen på brukeren din.</p>
 </div></header>
 <main class="w">
 <section>
@@ -88,6 +89,15 @@ li.it img,li.it .ph{width:72px;height:72px;object-fit:cover;border-radius:8px;ba
 </section>
 <section>
 <h2>Mine eiendeler</h2>
+<div class="acct" id="acct" hidden>
+<p id="acctTxt" class="note"></p>
+<form id="login" class="login" hidden>
+<label>E-post<input id="l_email" type="email" autocomplete="email" required></label>
+<label>Passord<input id="l_pw" type="password" autocomplete="current-password" minlength="8" required></label>
+<div class="row" style="margin:0"><button class="p" type="submit" id="l_in">Logg inn</button><button type="button" id="l_up">Opprett konto</button></div>
+</form>
+<div class="row" id="acctBtns" hidden><button id="migrate" hidden></button><button id="logout">Logg ut</button></div>
+</div>
 <div class="sum"><div><b id="tot">0 kr</b><span>samlet anslått verdi</span></div><div><b id="cnt">0</b><span>eiendeler</span></div></div>
 <div class="cats" id="cats"></div>
 <div class="tools"><input id="q" type="search" placeholder="Søk" aria-label="Søk"><select id="fc" aria-label="Filtrer kategori"><option value="">Alle kategorier</option></select><button id="csv">Last ned CSV</button></div>
@@ -95,6 +105,7 @@ li.it img,li.it .ph{width:72px;height:72px;object-fit:cover;border-radius:8px;ba
 <ul id="list"></ul>
 </section>
 </main>
+<script src="vendor/supabase.js"></script>
 <script src="app.js" type="module"></script>
 </body>
 </html>
