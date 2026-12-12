@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { identify, estimate, InputError } from "./identify.js";
 import { vapidKeys, createNotifier } from "./push.js";
-import { selger as selgerFraEnv, omSide, salgsbetingelser } from "./sider.js";
+import { selger as selgerFraEnv, omSide, salgsbetingelser, personvern } from "./sider.js";
 import { packages, vippsConfig, vippsClient, newReference, REF } from "./vipps.js";
 
 const digest = (s) => createHash("sha256").update(String(s)).digest();
@@ -109,6 +109,7 @@ export function createApp({
   app.use(express.static(fileURLToPath(new URL("./public", import.meta.url))));
   app.get("/om", (_req, res) => res.type("html").send(omSide(selger, pakker, startpakke)));
   app.get("/salgsbetingelser", (_req, res) => res.type("html").send(salgsbetingelser(selger, pakker)));
+  app.get("/personvern", (_req, res) => res.type("html").send(personvern(selger)));
   app.get("/vendor/supabase.js", (_req, res) => res.sendFile(fileURLToPath(new URL("./node_modules/@supabase/supabase-js/dist/umd/supabase.js", import.meta.url))));
 
   // Offentlige verdier appen trenger for å snakke med Supabase (nøkkelen er den publiserbare).
@@ -176,6 +177,20 @@ export function createApp({
       }
       res.json({ status: "venter" });
     } catch (err) { console.error(err.message, err.body || ""); res.status(502).json({ error: "Fikk ikke sjekket betalingen." }); }
+  });
+
+  // Slett kontoen: fjern fra husstanden og slett brukeren. Alt annet slettes via «on delete cascade»;
+  // kjøp beholdes for regnskapet, men uten kobling til brukeren (on delete set null).
+  app.delete("/api/konto", access, rateLimit(5), async (req, res) => {
+    if (!sbBase || !serviceKey || !req.user?.id) return res.status(400).json({ error: "Kontosletting er ikke slått på." });
+    try {
+      if (req.user.email) await sbServer(`/rest/v1/husstand?email=eq.${encodeURIComponent(req.user.email.toLowerCase())}`, { method: "DELETE", prefer: "return=minimal" });
+      const url = `${sbBase}/auth/v1/admin/users/${encodeURIComponent(req.user.id)}`;
+      let r = await fetchFn(url, { method: "DELETE", headers: { apikey: serviceKey } });
+      if (r.status === 401 || r.status === 403) r = await fetchFn(url, { method: "DELETE", headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}` } });
+      if (!r.ok) throw new Error(`Sletting ${r.status}`);
+      res.json({ slettet: true });
+    } catch (err) { console.error(err.message); res.status(502).json({ error: "Fikk ikke slettet kontoen. Prøv igjen, eller ta kontakt." }); }
   });
 
   // Ny prisvurdering når navnet endres. Egen grense, siden det er billige tekstkall.

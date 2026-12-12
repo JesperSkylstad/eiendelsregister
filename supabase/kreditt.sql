@@ -69,3 +69,8 @@ create or replace function public.fullfor_kjop(ref text) returns integer
   end $$;
 revoke execute on function public.fullfor_kjop(text) from public, anon, authenticated;
 grant execute on function public.fullfor_kjop(text) to service_role;
+
+-- Kjøp beholdes i fem år for regnskapet, også når kontoen slettes, men uten kobling til brukeren.
+alter table public.kjop alter column user_id drop not null;
+alter table public.kjop drop constraint if exists kjop_user_id_fkey;
+alter table public.kjop add constraint kjop_user_id_fkey foreign key (user_id) references auth.users (id) on delete set null;
