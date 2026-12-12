@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp, supabaseVerifier } from "../server.js";
-import { identify, validateImage, InputError, requestParams, normalize } from "../identify.js";
+import { identify, estimate, estimateParams, validateImage, InputError, requestParams, normalize } from "../identify.js";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
@@ -134,4 +134,27 @@ test("supabaseVerifier sjekker e-post mot ALLOWED_EMAILS", async () => {
   assert.equal(await supabaseVerifier(cfg, fake("meg@example.com", false))("tok"), false);
   assert.equal(await supabaseVerifier({ ...cfg, allowedEmails: [] }, fake("hvem@som.helst"))("tok"), true);
   assert.equal(supabaseVerifier({}), null);
+});
+
+test("estimate sender navnet og leser pris og kategori", async () => {
+  let sent;
+  const fake = { beta: { messages: { create: async (p) => { sent = p; return { stop_reason: "end_turn", content: [{ type: "text", text: '{"verdi_nok":899.6,"kategori":"Ukjent"}' }] }; } } } };
+  const r = await estimate({ navn: "Apple AirPods Pro (2. generasjon)", tilstand: "Pent brukt" }, fake);
+  assert.deepEqual(r, { verdi_nok: 900, kategori: "Annet" });
+  assert.match(sent.messages[0].content, /AirPods Pro/);
+  assert.match(sent.messages[0].content, /Pent brukt/);
+  await assert.rejects(estimate({ navn: " " }, fake), InputError);
+  await assert.rejects(estimate({ navn: "x", tilstand: "Knust" }, fake), InputError);
+  assert.equal(estimateParams({ navn: "x" }, "claude-haiku-5-5").fallbacks, undefined);
+});
+
+test("API: estimate krever tilgang og gir 400 ved manglende navn", async () => {
+  await withServer({ password: "pw", verifyToken: null, estimateFn: (b) => estimate(b, { beta: { messages: { create: async () => ({ stop_reason: "end_turn", content: [{ type: "text", text: '{"verdi_nok":500,"kategori":"Elektronikk"}' }] }) } } }) }, async (url) => {
+    const call = (body, pw) => fetch(url + "/api/estimate", { method: "POST", headers: { "content-type": "application/json", ...(pw && { "x-app-password": pw }) }, body: JSON.stringify(body) });
+    assert.equal((await call({ navn: "TV" })).status, 401);
+    assert.equal((await call({}, "pw")).status, 400);
+    const ok = await call({ navn: "TV" }, "pw");
+    assert.equal(ok.status, 200);
+    assert.deepEqual(await ok.json(), { verdi_nok: 500, kategori: "Elektronikk" });
+  });
 });

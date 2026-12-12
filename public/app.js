@@ -126,6 +126,32 @@ $("cands").addEventListener("input", (e) => {
   if (f === "on") { c.on = e.target.checked; li.classList.toggle("off", !c.on); renderCandsHeader(); return; }
   c[f] = ["verdi", "antall", "aar"].includes(f) ? (e.target.value === "" ? null : +e.target.value) : e.target.value;
 });
+// Når navnet er rettet (feltet forlates), hentes ny pris og kategori for det nye navnet.
+$("cands").addEventListener("change", async (e) => {
+  if (e.target.dataset.f !== "navn") return;
+  const li = e.target.closest(".cand");
+  const c = cands.find((x) => x.id === li?.dataset.id);
+  const navn = (c?.navn || "").trim();
+  if (!c || !navn || navn === c.prisFor) return;
+  c.prisFor = navn;
+  const vf = li.querySelector("[data-f=verdi]");
+  const old = vf.value; vf.value = ""; vf.placeholder = "Henter pris …";
+  try {
+    const res = await fetch("api/estimate", {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({ navn, merke: c.merke || null, tilstand: c.tilstand }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "Fikk ikke hentet pris.");
+    if (c.prisFor !== navn) return; // navnet ble endret igjen mens vi ventet
+    c.verdi = data.verdi_nok; c.kategori = data.kategori;
+    vf.value = c.verdi || "";
+    const kf = li.querySelector("[data-f=kategori]"); if (kf) kf.value = c.kategori;
+  } catch (err) {
+    vf.value = old; st(err.message);
+  } finally { vf.placeholder = "kr"; }
+});
 function renderCandsHeader() {
   const n = cands.filter((c) => c.on).length;
   $("saveSel").textContent = n ? `Lagre ${n} valgte` : "Velg noe å lagre";
@@ -136,14 +162,18 @@ $("selAll").onclick = () => { const all = cands.every((c) => c.on); cands.forEac
 $("discard").onclick = () => { cands = []; renderCands(); st(""); };
 $("manual").onclick = () => { addCand({ navn: "", on: true }); $("cands").lastElementChild?.querySelector("[data-f=navn]")?.focus(); };
 
+function authHeaders() {
+  return {
+    "content-type": "application/json",
+    "x-app-password": encodeURIComponent(getPw()),
+    ...(session && { authorization: `Bearer ${session.access_token}` }),
+  };
+}
+
 async function identifyCanvas(canvas) {
   const res = await fetch("api/identify", {
     method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-app-password": encodeURIComponent(getPw()),
-      ...(session && { authorization: `Bearer ${session.access_token}` }),
-    },
+    headers: authHeaders(),
     body: JSON.stringify({ image: canvas.toDataURL("image/jpeg", 0.85).split(",")[1], mediaType: "image/jpeg", width: canvas.width, height: canvas.height }),
   });
   const data = await res.json().catch(() => ({}));
@@ -167,7 +197,7 @@ async function handleFiles(files) {
       if (!list.length) addCand({ navn: "", bilde: crop(canvas), sikkerhet: 0 });
       for (const g of list) {
         addCand({
-          navn: g.navn, antall: g.antall || 1, kategori: g.kategori, tilstand: g.tilstand,
+          navn: g.navn, prisFor: g.navn, antall: g.antall || 1, kategori: g.kategori, tilstand: g.tilstand,
           merke: [g.merke, g.modell].filter(Boolean).join(" "), verdi: g.verdi_nok, beskrivelse: g.beskrivelse,
           sikkerhet: g.sikkerhet, on: g.sikkerhet >= 0.4, bilde: crop(canvas, g.boks),
         });
