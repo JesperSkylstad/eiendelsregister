@@ -101,7 +101,8 @@ export function createApp({
     if (!r.ok) throw new Error(`Supabase ${path} ${r.status}`);
     return r.status === 204 ? null : r.json().catch(() => null);
   };
-  const paying = (req) => kreditt && sbBase && req.token && !req.user?.free;
+  // Med kreditt på betaler alle innloggede likt: saldo, trekk per bilde og påfylling.
+  const paying = (req) => kreditt && sbBase && req.token && req.user?.id;
   const app = express();
   app.set("trust proxy", 1);
   app.use(express.json({ limit: "8mb" }));

@@ -1,5 +1,5 @@
 // Enkel offline-støtte: appens skall caches, API-kall går alltid til nettet.
-const CACHE = "eiendeler-v12";
+const CACHE = "eiendeler-v13";
 const SHELL = ["./", "index.html", "app.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "vendor/supabase.js"];
 
 self.addEventListener("install", (e) => {
