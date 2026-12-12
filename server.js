@@ -2,7 +2,7 @@ import express from "express";
 import Anthropic from "@anthropic-ai/sdk";
 import { fileURLToPath } from "node:url";
 import { createHash, timingSafeEqual } from "node:crypto";
-import { identify, InputError } from "./identify.js";
+import { identify, estimate, InputError } from "./identify.js";
 
 const digest = (s) => createHash("sha256").update(String(s)).digest();
 
@@ -48,8 +48,21 @@ export function rateLimit(max, windowMs = 60 * 60 * 1000) {
   };
 }
 
+function sendError(res, err) {
+  if (err instanceof InputError) return res.status(400).json({ error: err.message });
+  if (err instanceof Anthropic.RateLimitError) return res.status(429).json({ error: "For mange forespørsler. Prøv igjen om litt." });
+  if (err instanceof Anthropic.AuthenticationError) {
+    console.error("Mangler eller ugyldig Anthropic-innlogging/API-nøkkel");
+    return res.status(500).json({ error: "Serveren mangler tilgang til Claude." });
+  }
+  if (err.status === 422) return res.status(422).json({ error: "Kunne ikke analyseres." });
+  console.error(err);
+  res.status(502).json({ error: "Det feilet. Prøv igjen." });
+}
+
 export function createApp({
   identifyFn = identify,
+  estimateFn = estimate,
   password = process.env.APP_PASSWORD,
   maxPerHour = Number(process.env.MAX_PER_HOUR) || 60,
   supabase = { url: process.env.SUPABASE_URL, key: process.env.SUPABASE_KEY, allowedEmails: (process.env.ALLOWED_EMAILS || "").split(",") },
@@ -68,20 +81,14 @@ export function createApp({
 
   app.get("/api/health", (_req, res) => res.json({ ok: true, passwordRequired: Boolean(password), loginEnabled: Boolean(verifyToken) }));
 
-  app.post("/api/identify", requireAccess({ password, verifyToken }), rateLimit(maxPerHour), async (req, res) => {
-    try {
-      res.json(await identifyFn(req.body ?? {}));
-    } catch (err) {
-      if (err instanceof InputError) return res.status(400).json({ error: err.message });
-      if (err instanceof Anthropic.RateLimitError) return res.status(429).json({ error: "For mange forespørsler. Prøv igjen om litt." });
-      if (err instanceof Anthropic.AuthenticationError) {
-        console.error("Mangler eller ugyldig Anthropic-innlogging/API-nøkkel");
-        return res.status(500).json({ error: "Serveren mangler tilgang til Claude." });
-      }
-      if (err.status === 422) return res.status(422).json({ error: "Bildet kunne ikke analyseres." });
-      console.error(err);
-      res.status(502).json({ error: "Gjenkjenningen feilet. Prøv igjen." });
-    }
+  const access = requireAccess({ password, verifyToken });
+  app.post("/api/identify", access, rateLimit(maxPerHour), async (req, res) => {
+    try { res.json(await identifyFn(req.body ?? {})); } catch (err) { sendError(res, err); }
+  });
+
+  // Ny prisvurdering når navnet endres. Egen grense, siden det er billige tekstkall.
+  app.post("/api/estimate", access, rateLimit(maxPerHour * 3), async (req, res) => {
+    try { res.json(await estimateFn(req.body ?? {})); } catch (err) { sendError(res, err); }
   });
 
   app.use((err, _req, res, _next) => {

@@ -48,9 +48,9 @@ Finn ALLE eiendeler i bildet som er verdt å registrere: møbler, elektronikk, h
 Ta ikke med vegger, gulv, vinduer, dører, fastmonterte ting, mat eller ting med svært lav verdi (kabler, papir, småting under 100 kr), med mindre det er det eneste i bildet.
 Like ting som står sammen (f.eks. fire like stoler) blir én oppføring med antall. Maks ${MAX_ITEMS} oppføringer, viktigst og mest verdifullt først.
 For hver gjenstand:
-- navn: kort norsk navn uten antall
+- navn: det mest presise produktnavnet du kan gi, uten antall. Kjenner du igjen merke eller modell (også ut fra formen og designet alene, f.eks. et kjent ladeetui, en telefon eller en designerstol), bruk det i navnet, f.eks. «Apple AirPods Pro (2. generasjon)» eller «iPhone 15 Pro». Bruk et generelt norsk navn bare når du ikke kjenner igjen produktet.
 - antall: hvor mange like det er
-- merke og modell hvis du kan se eller med rimelig sikkerhet kjenne dem igjen, ellers null
+- merke og modell hvis du kan se eller med rimelig sikkerhet kjenne dem igjen på logo, form eller design, ellers null
 - verdi_nok: anslått bruktverdi i norske kroner per stykk i dag
 - beskrivelse: én setning på norsk med kjennetegn som farge, materiale og størrelse
 - sikkerhet: tall mellom 0 og 1 for hvor sikker identifiseringen er
@@ -113,6 +113,53 @@ export async function identify(input, anthropic = getClient()) {
   }
   const text = response.content.filter((b) => b.type === "text").map((b) => b.text).join("");
   return { gjenstander: normalize(JSON.parse(text), input) };
+}
+
+const ESTIMATE_SCHEMA = {
+  type: "object",
+  properties: { verdi_nok: { type: "integer" }, kategori: { type: "string", enum: CATEGORIES } },
+  required: ["verdi_nok", "kategori"],
+  additionalProperties: false,
+};
+
+export function validateEstimate({ navn, merke, tilstand }) {
+  if (typeof navn !== "string" || !navn.trim() || navn.length > 200) throw new InputError("Mangler navn.");
+  if (merke != null && (typeof merke !== "string" || merke.length > 200)) throw new InputError("Ugyldig merke.");
+  if (tilstand != null && !CONDITIONS.includes(tilstand)) throw new InputError("Ugyldig tilstand.");
+}
+
+export function estimateParams({ navn, merke, tilstand }, model = process.env.CLAUDE_MODEL || DEFAULT_MODEL) {
+  const ting = [navn.trim(), merke?.trim() && !navn.toLowerCase().includes(merke.trim().toLowerCase()) ? `(merke/modell: ${merke.trim()})` : ""].filter(Boolean).join(" ");
+  const params = {
+    model,
+    max_tokens: 4000,
+    output_config: { effort: "low", format: { type: "json_schema", schema: ESTIMATE_SCHEMA } },
+    messages: [{
+      role: "user",
+      content: `Anslå bruktverdien i norske kroner per stykk i dag for denne eiendelen i tilstand «${tilstand || "Brukt"}», slik den typisk selges brukt i Norge (f.eks. på Finn.no). Velg også kategori.\nEiendel: ${JSON.stringify(ting)}`,
+    }],
+  };
+  if (FALLBACK_MODELS.includes(model)) {
+    params.betas = ["server-side-fallback-2026-07-01"];
+    params.fallbacks = "default";
+  }
+  return params;
+}
+
+// Ny pris når brukeren har rettet navnet. Bare tekst, så det koster nesten ingenting.
+export async function estimate(input, anthropic = getClient()) {
+  validateEstimate(input);
+  const response = await anthropic.beta.messages.create(estimateParams(input));
+  if (response.stop_reason === "refusal") {
+    const err = new Error("Modellen avslo forespørselen.");
+    err.status = 422;
+    throw err;
+  }
+  const r = JSON.parse(response.content.filter((b) => b.type === "text").map((b) => b.text).join(""));
+  return {
+    verdi_nok: Math.max(0, Math.round(Number(r.verdi_nok) || 0)),
+    kategori: CATEGORIES.includes(r.kategori) ? r.kategori : "Annet",
+  };
 }
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.round(Number(v) || 0)));
