@@ -24,3 +24,24 @@ create policy "egne eiendeler" on public.items
   for all to authenticated
   using (user_id = auth.uid())
   with check (user_id = auth.uid());
+
+-- Utlån: eiendeler merket «til utlån» kan ses (ikke endres) av de andre i husstanden.
+alter table public.items add column if not exists utlan boolean not null default false;
+alter table public.items add column if not exists eier text default (auth.jwt() ->> 'email');
+update public.items i set eier = u.email from auth.users u where u.id = i.user_id and i.eier is null;
+
+-- Hvem som hører til husstanden. Legg inn e-postene (små bokstaver), f.eks.:
+-- insert into public.husstand (email) values ('deg@eksempel.no'), ('annen@eksempel.no') on conflict do nothing;
+create table if not exists public.husstand (email text primary key);
+alter table public.husstand enable row level security;
+
+create or replace function public.i_husstand() returns boolean
+  language sql stable security definer set search_path = ''
+  as $$ select exists (select 1 from public.husstand where email = lower(auth.jwt() ->> 'email')) $$;
+revoke execute on function public.i_husstand() from public;
+grant execute on function public.i_husstand() to authenticated;
+
+drop policy if exists "utlan i husstanden" on public.items;
+create policy "utlan i husstanden" on public.items
+  for select to authenticated
+  using (utlan and public.i_husstand());

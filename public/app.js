@@ -32,9 +32,12 @@ const localStore = (() => {
 })();
 
 // --- Skylagring i Supabase (når du er logget inn) ---
-const FIELDS = "id,navn,kategori,merke,verdi,tilstand,rom,aar,beskrivelse,bilde,lagret";
-const cloudStore = (sb) => ({
-  all: async () => { const { data, error } = await sb.from("items").select(FIELDS).order("lagret", { ascending: false }); if (error) throw error; return data; },
+const FIELDS = "id,navn,kategori,merke,verdi,tilstand,rom,aar,beskrivelse,bilde,lagret,utlan,eier";
+const cloudStore = (sb, uid) => ({
+  // Bare egne ting her; andres utlånsting hentes for seg (lendable).
+  all: async () => { const { data, error } = await sb.from("items").select(FIELDS).eq("user_id", uid).order("lagret", { ascending: false }); if (error) throw error; return data; },
+  lendable: async () => { const { data, error } = await sb.from("items").select(FIELDS).eq("utlan", true).neq("user_id", uid).order("lagret", { ascending: false }); if (error) throw error; return data; },
+  setLend: async (id, utlan) => { const { error } = await sb.from("items").update({ utlan }).eq("id", id); if (error) throw error; },
   put: async (it) => { const { error } = await sb.from("items").upsert(it); if (error) throw error; },
   del: async (id) => { const { error } = await sb.from("items").delete().eq("id", id); if (error) throw error; },
 });
@@ -275,11 +278,19 @@ function render() {
   const top = Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 5);
   $("cats").innerHTML = tot ? top.map(([c, v]) => `<div>${esc(c)} · ${kr(v)}<div class="bar"><i style="width:${(v / tot * 100).toFixed(1)}%"></i></div></div>`).join("") : "";
   const vis = items.filter((i) => (!fc || i.kategori === fc) && (!q || [i.navn, i.merke, i.rom, i.beskrivelse, i.kategori].join(" ").toLowerCase().includes(q)));
-  $("list").innerHTML = vis.length ? vis.map((i) => `<li class="it">${i.bilde?.startsWith("data:image/") ? `<img alt="" src="${esc(i.bilde)}">` : `<div class="ph"></div>`}<div><div class="nm">${esc(i.navn)}</div><div class="meta">${esc([i.kategori, i.merke, i.tilstand, i.rom].filter(Boolean).join(" · "))}</div>${i.beskrivelse ? `<div class="meta">${esc(i.beskrivelse)}</div>` : ""}</div><div class="val">${kr(i.verdi)}<button data-del="${esc(i.id)}" aria-label="Slett ${esc(i.navn)}">Slett</button></div></li>`).join("")
+  $("list").innerHTML = vis.length ? vis.map((i) => `<li class="it">${i.bilde?.startsWith("data:image/") ? `<img alt="" src="${esc(i.bilde)}">` : `<div class="ph"></div>`}<div><div class="nm">${esc(i.navn)}</div><div class="meta">${esc([i.kategori, i.merke, i.tilstand, i.rom].filter(Boolean).join(" · "))}</div>${i.beskrivelse ? `<div class="meta">${esc(i.beskrivelse)}</div>` : ""}</div><div class="val">${kr(i.verdi)}${session ? `<button data-lend="${esc(i.id)}" class="${i.utlan ? "on" : ""}" aria-pressed="${!!i.utlan}">${i.utlan ? "Til utlån ✓" : "Lån ut"}</button>` : ""}<button data-del="${esc(i.id)}" aria-label="Slett ${esc(i.navn)}">Slett</button></div></li>`).join("")
     : `<li class="empty">${items.length ? "Ingen treff." : "Ingen eiendeler ennå. Ta et bilde for å starte."}</li>`;
 }
 
 $("list").onclick = async (e) => {
+  const lb = e.target.closest("[data-lend]");
+  if (lb) {
+    const it = items.find((i) => i.id === lb.dataset.lend);
+    lb.disabled = true;
+    try { await store.setLend(it.id, !it.utlan); it.utlan = !it.utlan; render(); }
+    catch { lb.disabled = false; st("Fikk ikke endret utlån. Prøv igjen.", true); }
+    return;
+  }
   const b = e.target.closest("[data-del]");
   if (!b) return;
   if (!b.dataset.c) { b.dataset.c = 1; b.textContent = "Bekreft"; return; }
@@ -289,8 +300,8 @@ $("list").onclick = async (e) => {
 $("q").oninput = render; $("fc").onchange = render;
 
 $("csv").onclick = () => {
-  const h = ["Navn","Kategori","Merke/modell","Tilstand","Rom","Kjøpsår","Verdi (kr)","Beskrivelse","Lagret"];
-  const rows = items.map((i) => [i.navn, i.kategori, i.merke, i.tilstand, i.rom, i.aar || "", i.verdi, i.beskrivelse, (i.lagret || "").slice(0, 10)]);
+  const h = ["Navn","Kategori","Merke/modell","Tilstand","Rom","Kjøpsår","Verdi (kr)","Beskrivelse","Lagret","Til utlån"];
+  const rows = items.map((i) => [i.navn, i.kategori, i.merke, i.tilstand, i.rom, i.aar || "", i.verdi, i.beskrivelse, (i.lagret || "").slice(0, 10), i.utlan ? "Ja" : ""]);
   const csv = "﻿" + [h, ...rows].map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(";")).join("\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
@@ -311,6 +322,17 @@ async function load() {
   render();
   fillRooms();
   updateAccount();
+  loadLendable();
+}
+
+// Ting andre i husstanden har merket «til utlån».
+async function loadLendable() {
+  const show = (html) => { $("lendSec").hidden = !html; $("lend").innerHTML = html || ""; };
+  if (!session || !store.lendable) return show("");
+  try {
+    const list = await store.lendable();
+    show(list.map((i) => `<li class="it">${i.bilde?.startsWith("data:image/") ? `<img alt="" src="${esc(i.bilde)}">` : `<div class="ph"></div>`}<div><div class="nm">${esc(i.navn)}</div><div class="meta">${esc([i.kategori, i.merke, i.tilstand].filter(Boolean).join(" · "))}</div><div class="meta">Eies av ${esc((i.eier || "ukjent").split("@")[0])}</div></div><div class="val">${kr(i.verdi)}</div></li>`).join(""));
+  } catch { show(""); }
 }
 
 async function updateAccount() {
@@ -359,10 +381,10 @@ async function start() {
     if (cfg.supabaseUrl && window.supabase) {
       sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey);
       session = (await sb.auth.getSession()).data.session;
-      store = session ? cloudStore(sb) : localStore;
+      store = session ? cloudStore(sb, session.user.id) : localStore;
       sb.auth.onAuthStateChange((_ev, s) => {
         const changed = (s?.user?.id) !== (session?.user?.id);
-        session = s; store = s ? cloudStore(sb) : localStore;
+        session = s; store = s ? cloudStore(sb, s.user.id) : localStore;
         if (changed) load();
       });
     }
