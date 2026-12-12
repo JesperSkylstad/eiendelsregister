@@ -25,6 +25,9 @@ create policy "egne eiendeler" on public.items
   using (user_id = auth.uid())
   with check (user_id = auth.uid());
 
+-- Gi innloggede brukere tilgang til tabellen (radtilgangen over begrenser til egne rader)
+grant select, insert, update, delete on public.items to authenticated;
+
 -- Utlån: eiendeler merket «til utlån» kan ses (ikke endres) av de andre i husstanden.
 alter table public.items add column if not exists utlan boolean not null default false;
 alter table public.items add column if not exists eier text default (auth.jwt() ->> 'email');
