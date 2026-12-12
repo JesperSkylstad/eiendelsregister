@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { identify, estimate, InputError } from "./identify.js";
 import { vapidKeys, createNotifier } from "./push.js";
+import { packages, vippsConfig, vippsClient, newReference, REF } from "./vipps.js";
 
 const digest = (s) => createHash("sha256").update(String(s)).digest();
 
@@ -15,10 +16,13 @@ export function supabaseVerifier({ url, key, allowedEmails = [] }, fetchFn = fet
     const r = await fetchFn(`${url.replace(/\/$/, "")}/auth/v1/user`, { headers: { apikey: key, authorization: `Bearer ${token}` } });
     if (!r.ok) return false;
     const user = await r.json();
-    if (allowed.length === 0 || allowed.includes(String(user.email || "").toLowerCase())) return true;
+    const email = String(user.email || "").toLowerCase();
+    // De i ALLOWED_EMAILS er eierne av appen og bruker den gratis (de betaler selv for Claude).
+    if (allowed.includes(email)) return { id: user.id, email, free: true };
+    if (allowed.length === 0) return { id: user.id, email, free: false };
     // Medlemmer som er invitert i appen (tabellen husstand) slipper også inn.
     const h = await fetchFn(`${url.replace(/\/$/, "")}/rest/v1/rpc/i_husstand`, { method: "POST", headers: { apikey: key, authorization: `Bearer ${token}`, "content-type": "application/json" }, body: "{}" });
-    return h.ok && (await h.json()) === true;
+    return h.ok && (await h.json()) === true ? { id: user.id, email, free: false } : false;
   };
 }
 
@@ -30,12 +34,15 @@ export function requireAccess({ password, verifyToken }) {
   return async (req, res, next) => {
     const auth = req.get("authorization") || "";
     if (verifyToken && auth.startsWith("Bearer ")) {
-      try { if (await verifyToken(auth.slice(7))) return next(); } catch (e) { console.error("Supabase-sjekk feilet", e.message); }
+      try {
+        const u = await verifyToken(auth.slice(7));
+        if (u) { req.user = u === true ? { free: true } : u; req.token = auth.slice(7); return next(); }
+      } catch (e) { console.error("Supabase-sjekk feilet", e.message); }
     }
     if (want) {
       let got = req.get("x-app-password");
       try { got = got && decodeURIComponent(got); } catch { got = ""; }
-      if (got && timingSafeEqual(digest(got), want)) return next();
+      if (got && timingSafeEqual(digest(got), want)) { req.user = { free: true }; return next(); }
     }
     res.status(401).json({ error: verifyToken ? "Du må logge inn først." : "Feil eller manglende passord." });
   };
@@ -73,7 +80,26 @@ export function createApp({
   verifyToken = supabaseVerifier(supabase),
   vapid = vapidKeys(),
   notify = createNotifier({ ...supabase, vapid, subject: process.env.VAPID_SUBJECT }),
+  kreditt = process.env.KREDITT === "on",
+  startpakke = Number(process.env.STARTPAKKE ?? 50),
+  pakker = packages(),
+  serviceKey = process.env.SUPABASE_SERVICE_KEY,
+  vipps = vippsConfig() && vippsClient(vippsConfig()),
+  fetchFn = fetch,
 } = {}) {
+  const sbBase = (supabase.url || "").replace(/\/$/, "");
+  // Kall mot Supabase som brukeren selv (radtilgang gjelder) eller som server (service-nøkkel).
+  const sbUser = async (token, path, body) => {
+    const r = await fetchFn(`${sbBase}${path}`, { method: body ? "POST" : "GET", headers: { apikey: supabase.key, authorization: `Bearer ${token}`, "content-type": "application/json" }, ...(body && { body: JSON.stringify(body) }) });
+    if (!r.ok) throw new Error(`Supabase ${path} ${r.status}`);
+    return r.json();
+  };
+  const sbServer = async (path, { method = "GET", body, prefer } = {}) => {
+    const r = await fetchFn(`${sbBase}${path}`, { method, headers: { apikey: serviceKey, "content-type": "application/json", ...(prefer && { prefer }) }, ...(body && { body: JSON.stringify(body) }) });
+    if (!r.ok) throw new Error(`Supabase ${path} ${r.status}`);
+    return r.status === 204 ? null : r.json().catch(() => null);
+  };
+  const paying = (req) => kreditt && sbBase && req.token && !req.user?.free;
   const app = express();
   app.set("trust proxy", 1);
   app.use(express.json({ limit: "8mb" }));
@@ -90,7 +116,61 @@ export function createApp({
   const access = requireAccess({ password, verifyToken });
   app.post("/api/identify", access, rateLimit(maxPerHour), async (req, res) => {
     const t0 = Date.now();
-    try { const r = await identifyFn(req.body ?? {}); console.log(`Gjenkjenning: ${r.gjenstander?.length ?? 0} ting på ${Date.now() - t0} ms`); res.json(r); } catch (err) { sendError(res, err); }
+    try {
+      // Med bildekreditt: sjekk saldo før, og trekk ett bilde først når gjenkjenningen har lyktes.
+      if (paying(req) && (await sbUser(req.token, "/rest/v1/rpc/min_kreditt", { startpakke })) <= 0) {
+        return res.status(402).json({ error: "Du er tom for bilder. Fyll på under «Meg».", tom: true });
+      }
+      const r = await identifyFn(req.body ?? {});
+      if (paying(req)) r.bilderIgjen = Math.max(0, await sbUser(req.token, "/rest/v1/rpc/bruk_bilde", {}));
+      console.log(`Gjenkjenning: ${r.gjenstander?.length ?? 0} ting på ${Date.now() - t0} ms`);
+      res.json(r);
+    } catch (err) { sendError(res, err); }
+  });
+
+  // Saldo og pakker.
+  app.get("/api/kreditt", access, async (req, res) => {
+    try {
+      if (!paying(req)) return res.json({ aktiv: false, gratis: true });
+      res.json({ aktiv: true, gratis: false, bilder: await sbUser(req.token, "/rest/v1/rpc/min_kreditt", { startpakke }), pakker, vipps: !!(vipps && serviceKey) });
+    } catch (err) { console.error(err); res.status(502).json({ error: "Fikk ikke hentet saldo." }); }
+  });
+
+  // Start et Vipps-kjøp. Brukeren sendes til Vipps og tilbake til appen.
+  app.post("/api/vipps/start", access, rateLimit(20), async (req, res) => {
+    if (!paying(req) || !vipps || !serviceKey) return res.status(400).json({ error: "Påfylling er ikke slått på." });
+    const pk = pakker.find((p) => p.kr === Number(req.body?.kr));
+    if (!pk) return res.status(400).json({ error: "Ukjent pakke." });
+    try {
+      const reference = newReference();
+      await sbServer("/rest/v1/kjop", { method: "POST", body: { reference, user_id: req.user.id, belop_ore: pk.kr * 100, bilder: pk.bilder }, prefer: "return=minimal" });
+      const origin = `${req.protocol}://${req.get("host")}`;
+      const p = await vipps.create({ reference, ore: pk.kr * 100, returnUrl: `${origin}/?betaling=${reference}`, text: `${pk.bilder} bilder i Eiendelsregister` });
+      res.json({ url: p.redirectUrl, reference });
+    } catch (err) { console.error(err.message, err.body || ""); res.status(502).json({ error: "Fikk ikke startet Vipps. Prøv igjen." }); }
+  });
+
+  // Sjekk et kjøp. Er det godkjent i Vipps, trekkes beløpet og bildene legges til (bare én gang).
+  app.get("/api/vipps/status/:ref", access, async (req, res) => {
+    const ref = req.params.ref;
+    if (!REF.test(ref) || !vipps || !serviceKey || !req.user?.id) return res.status(400).json({ error: "Ugyldig kjøp." });
+    try {
+      const [k] = await sbServer(`/rest/v1/kjop?reference=eq.${ref}&select=user_id,belop_ore,bilder,status`);
+      if (!k || k.user_id !== req.user.id) return res.status(404).json({ error: "Fant ikke kjøpet." });
+      if (k.status === "betalt") return res.json({ status: "betalt", bilder: k.bilder, saldo: await sbUser(req.token, "/rest/v1/rpc/min_kreditt", { startpakke }) });
+      if (k.status === "avbrutt") return res.json({ status: "avbrutt" });
+      const p = await vipps.get(ref);
+      if (p.state === "AUTHORIZED") {
+        await vipps.capture(ref, k.belop_ore);
+        const saldo = await sbServer("/rest/v1/rpc/fullfor_kjop", { method: "POST", body: { ref } });
+        return res.json({ status: "betalt", bilder: k.bilder, saldo });
+      }
+      if (["ABORTED", "EXPIRED", "TERMINATED"].includes(p.state)) {
+        await sbServer(`/rest/v1/kjop?reference=eq.${ref}&status=eq.startet`, { method: "PATCH", body: { status: "avbrutt" }, prefer: "return=minimal" });
+        return res.json({ status: "avbrutt" });
+      }
+      res.json({ status: "venter" });
+    } catch (err) { console.error(err.message, err.body || ""); res.status(502).json({ error: "Fikk ikke sjekket betalingen." }); }
   });
 
   // Ny prisvurdering når navnet endres. Egen grense, siden det er billige tekstkall.

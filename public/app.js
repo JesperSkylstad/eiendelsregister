@@ -194,6 +194,8 @@ async function identifyCanvas(canvas) {
   });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) { const e = new Error("auth"); e.auth = true; throw e; }
+  if (res.status === 402) { const e = new Error("tom"); e.tom = true; throw e; }
+  if (data.bilderIgjen != null) showCredits(data.bilderIgjen);
   if (!res.ok) throw new Error(data.error || "Gjenkjenningen feilet.");
   return data.gjenstander || [];
 }
@@ -202,12 +204,12 @@ async function handleFiles(files) {
   files = [...files].filter((f) => f.type.startsWith("image/"));
   if (!files.length) return;
   busy += files.length;
-  let done = 0, found = 0, failed = 0, authStop = false;
+  let done = 0, found = 0, failed = 0, authStop = false, tomStop = false;
   const show = () => st(busy > 0 ? `Ser etter ting i ${files.length > 1 ? `${files.length - done} bilder` : "bildet"} …` : "");
   show();
   // Flere bilder gjenkjennes samtidig (tre om gangen), og hvert bilde viser funnene sine med en gang.
   const one = async (file) => {
-    if (authStop) { done++; busy--; return; }
+    if (authStop || tomStop) { done++; busy--; return; }
     let canvas;
     try { canvas = await loadImage(file); } catch { failed++; done++; busy--; show(); return; }
     try {
@@ -223,7 +225,7 @@ async function handleFiles(files) {
       }
     } catch (e) {
       failed++;
-      if (e.auth) authStop = true; else addCand({ navn: "", bilde: crop(canvas) });
+      if (e.auth) authStop = true; else if (e.tom) tomStop = true; else addCand({ navn: "", bilde: crop(canvas) });
     }
     done++; busy--; show();
   };
@@ -234,6 +236,7 @@ async function handleFiles(files) {
     else { $("pw").hidden = false; $("pw_in").focus(); st("Skriv inn passordet for appen først.", 1); }
     return;
   }
+  if (tomStop) { st("Du er tom for bilder. Fyll på med Vipps under «Meg».", 1); showView("meg"); return; }
   if (failed && !found) st((navigator.onLine ? "Gjenkjenningen feilet." : "Du er frakoblet.") + " Bildet ligger under, så du kan fylle inn selv.", 1);
   else st(found ? `Fant ${found} ting. Fjern haken på det du ikke vil ha med, og trykk «Lagre».` : "Fant ingen tydelige eiendeler. Fyll inn selv eller prøv et nytt bilde.");
   $("found").scrollIntoView?.({ behavior: "smooth", block: "start" });
@@ -616,7 +619,7 @@ async function updateAccount() {
     ? `Innlogget som ${session.user.email}.`
     : "Logg inn for å lagre listen på brukeren din, så finner du den igjen på alle enheter og kan låne med husstanden.";
   $("who").textContent = session ? session.user.email.split("@")[0] : "";
-  loadHousehold();
+  loadHousehold(); loadCredits();
   $("migrate").hidden = true;
   if (session) {
     const local = await localStore.all().catch(() => []);
@@ -625,6 +628,49 @@ async function updateAccount() {
       $("migrate").textContent = `Flytt ${local.length} lokale eiendeler hit`;
     }
   }
+}
+
+// --- Bildekreditt og påfylling med Vipps ---
+function showCredits(n) {
+  $("krN").textContent = new Intl.NumberFormat("nb-NO").format(n);
+  $("krHint").hidden = false;
+  $("krHint").textContent = n > 0 ? `Du har ${new Intl.NumberFormat("nb-NO").format(n)} bilder igjen.` : "Du er tom for bilder. Fyll på under «Meg».";
+}
+async function loadCredits() {
+  $("krBox").hidden = true; $("krHint").hidden = true;
+  if (!session) return;
+  try {
+    const r = await fetch("api/kreditt", { headers: authHeaders() });
+    const d = await r.json();
+    if (!r.ok || !d.aktiv) return;
+    $("krBox").hidden = false; showCredits(d.bilder);
+    $("krPk").innerHTML = d.vipps ? d.pakker.map((p) => `<button data-kr="${p.kr}">Betal ${p.kr} kr med Vipps<small>${new Intl.NumberFormat("nb-NO").format(p.bilder)} bilder</small></button>`).join("") : "";
+    $("krSt").textContent = d.vipps ? "" : "Påfylling er ikke slått på ennå.";
+  } catch {}
+}
+$("krPk").onclick = async (e) => {
+  const b = e.target.closest("[data-kr]"); if (!b) return;
+  b.disabled = true; $("krSt").textContent = "Åpner Vipps …";
+  try {
+    const r = await fetch("api/vipps/start", { method: "POST", headers: authHeaders(), body: JSON.stringify({ kr: +b.dataset.kr }) });
+    const d = await r.json();
+    if (!r.ok || !d.url) throw new Error(d.error);
+    location.href = d.url;
+  } catch (err) { b.disabled = false; $("krSt").textContent = err.message || "Fikk ikke åpnet Vipps."; }
+};
+// Tilbake fra Vipps: sjekk betalingen noen ganger til den er avklart.
+async function checkPayment(ref) {
+  history.replaceState(null, "", location.pathname);
+  showView("meg"); st("Sjekker betalingen …");
+  for (let i = 0; i < 8; i++) {
+    try {
+      const d = await fetch(`api/vipps/status/${encodeURIComponent(ref)}`, { headers: authHeaders() }).then((r) => r.json());
+      if (d.status === "betalt") { showCredits(d.saldo); return st(`Takk! ${new Intl.NumberFormat("nb-NO").format(d.bilder)} bilder er lagt til.`); }
+      if (d.status === "avbrutt") return st("Betalingen ble avbrutt. Ingenting er trukket.", true);
+    } catch {}
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  st("Betalingen er ikke bekreftet ennå. Åpne «Meg» igjen om litt.", true);
 }
 
 // --- Husstanden: se og inviter medlemmer ---
@@ -707,7 +753,9 @@ async function start() {
     }
   } catch { /* uten nett eller uten Supabase: bruk lokal lagring */ }
   await load();
-  if (new URLSearchParams(location.search).get("tab") === "lan") showTab("lan");
+  const qs = new URLSearchParams(location.search);
+  if (qs.get("tab") === "lan") showTab("lan");
+  if (qs.get("betaling") && session) checkPayment(qs.get("betaling"));
 }
 start();
 

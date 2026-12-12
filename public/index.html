@@ -140,6 +140,9 @@ ul.grid li.ed,ul.grid li.empty{grid-column:1/-1}
 .acct h3{margin:0 0 4px;font:600 16px Inter,sans-serif}
 .chk{display:flex!important;align-items:center;gap:10px;font-size:15px;color:var(--ink)}.edf .chk input{width:22px;height:22px;accent-color:var(--acc)}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:12px;background:var(--card);margin-bottom:6px}.seg button{border:0;background:none;min-height:40px}.seg button[aria-pressed=true]{background:var(--bg);color:var(--acc2);box-shadow:0 1px 4px rgb(0 0 0/.15)}
+.kr{margin:4px 0}.kr b{font:400 30px "Libre Caslon Text",serif}
+.pk{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:10px}
+.pk button{background:#ff5b24;border-color:#ff5b24;color:#fff;min-height:56px;display:flex;flex-direction:column;justify-content:center;line-height:1.2}.pk button small{font-weight:400;opacity:.9}
 .intro{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:16px;background:rgb(0 0 0/.55)}
 .introbox{width:min(440px,100%);border-radius:18px;background:var(--bg);padding:28px 22px 18px;text-align:center}
 .introbox svg{width:72px;height:72px;fill:none;stroke:var(--acc2);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
@@ -173,6 +176,7 @@ ul.grid li.ed,ul.grid li.empty{grid-column:1/-1}
 </div>
 <div class="seg" id="mode" role="group" aria-label="Hva skal gjenkjennes"><button type="button" data-mode="en">Én ting</button><button type="button" data-mode="flere">Flere ting</button></div>
 <p class="note" id="modeHint" style="margin:0 0 10px"></p>
+<p class="note" id="krHint" hidden></p>
 <div class="drop" id="drop" tabindex="0" role="button" aria-label="Ta eller velg bilder">
 <div id="dropIn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h3l2-3h8l2 3h3v11H3z"/><circle cx="12" cy="13" r="4"/></svg>
 <p><strong>Ta bilder rundt i rommet</strong><br><span class="note">Ta så mange bilder du vil. Alt som gjenkjennes samles under, og du lagrer alt på én gang.</span></p></div>
@@ -210,6 +214,13 @@ ul.grid li.ed,ul.grid li.empty{grid-column:1/-1}
 <div class="row" style="margin:0"><button class="p" type="submit" id="l_in">Logg inn</button><button type="button" id="l_up">Opprett konto</button></div>
 </form>
 <div class="row" id="acctBtns" hidden><button id="migrate" hidden></button><button id="logout">Logg ut</button></div>
+</div>
+<div class="acct" id="krBox" hidden>
+<h3>Bilder</h3>
+<p class="kr"><b id="krN">–</b> bilder igjen</p>
+<p class="note">Prisen dekker bare det bildegjenkjenningen og Vipps faktisk koster.</p>
+<div class="pk" id="krPk"></div>
+<p class="note" id="krSt"></p>
 </div>
 <div class="acct" id="hhBox" hidden>
 <h3>Husstanden</h3>
