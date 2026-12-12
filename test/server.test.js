@@ -276,3 +276,15 @@ test("vipps-klient: henter token og sender riktig betaling", async () => {
   await v.get("eiendel-x");
   assert.equal(calls.length, 3); // token gjenbrukes
 });
+
+test("/om og /salgsbetingelser er offentlige og viser selger, priser og angrerett", async () => {
+  const selger = { navn: "Test & Co AS", orgnr: "123 456 789", adresse: "Gata 1, 0001 Oslo", epost: "post@test.no", telefon: "" };
+  await withServer({ password: "hemmelig", selger, pakker: [{ kr: 20, bilder: 1840 }] }, async (url) => {
+    const om = await fetch(url + "/om");
+    assert.equal(om.status, 200);
+    const omTxt = await om.text();
+    assert.match(omTxt, /Test &amp; Co AS/); assert.match(omTxt, /123 456 789/); assert.match(omTxt, /20 kr/); assert.match(omTxt, /1\s840/);
+    const sb = await (await fetch(url + "/salgsbetingelser")).text();
+    for (const ord of ["Betaling", "Angrerett", "Retur", "reklamasjon", "post@test.no"]) assert.match(sb, new RegExp(ord));
+  });
+});

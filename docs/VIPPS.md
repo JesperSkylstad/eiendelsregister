@@ -19,6 +19,7 @@ Pakkene er priset etter faktisk kostnad: Vipps-gebyret (2,49 % + 1 kr) trekkes f
 3. **Supabase:** Kjør `supabase/kreditt.sql` i SQL Editor (allerede gjort for appen i drift). Kopier service-nøkkelen (Project Settings → API keys → secret).
 4. **Render → Environment**, legg inn selv (aldri i chat):
    - `KREDITT=on`
+   - `SELGER_NAVN`, `SELGER_ORGNR`, `SELGER_ADRESSE`, `SELGER_EPOST` (og ev. `SELGER_TELEFON`) – vises på /om og /salgsbetingelser, som Vipps krever
    - `SUPABASE_SERVICE_KEY` (secret-nøkkelen fra Supabase)
    - `VIPPS_CLIENT_ID`, `VIPPS_CLIENT_SECRET`, `VIPPS_SUBSCRIPTION_KEY`, `VIPPS_MSN`
    - `VIPPS_TEST=true` mens du tester, `false` når du går i drift
