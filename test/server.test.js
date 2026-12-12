@@ -186,3 +186,12 @@ test("push: varsel går til den andre parten med riktig tekst", async () => {
   assert.ok(calls.every(([, a]) => a === "Bearer tok"));
   await assert.rejects(notify("tok", "x'; drop"), (e) => e.status === 400);
 });
+
+test("fart: uten tenking og lav effort på Haiku, ikke disabled på modeller som avviser det", () => {
+  const img = { image: PNG, mediaType: "image/png" };
+  const h = requestParams(img, "claude-haiku-5-5");
+  assert.deepEqual(h.thinking, { type: "disabled" });
+  assert.equal(h.output_config.effort, "low");
+  assert.equal(requestParams(img, "claude-opus-5-5").thinking, undefined);
+  assert.deepEqual(estimateParams({ navn: "x" }, "claude-haiku-5-5").thinking, { type: "disabled" });
+});

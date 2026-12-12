@@ -89,7 +89,8 @@ export function createApp({
 
   const access = requireAccess({ password, verifyToken });
   app.post("/api/identify", access, rateLimit(maxPerHour), async (req, res) => {
-    try { res.json(await identifyFn(req.body ?? {})); } catch (err) { sendError(res, err); }
+    const t0 = Date.now();
+    try { const r = await identifyFn(req.body ?? {}); console.log(`Gjenkjenning: ${r.gjenstander?.length ?? 0} ting på ${Date.now() - t0} ms`); res.json(r); } catch (err) { sendError(res, err); }
   });
 
   // Ny prisvurdering når navnet endres. Egen grense, siden det er billige tekstkall.

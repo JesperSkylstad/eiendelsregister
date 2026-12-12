@@ -190,7 +190,7 @@ async function identifyCanvas(canvas) {
   const res = await fetch("api/identify", {
     method: "POST",
     headers: authHeaders(),
-    body: JSON.stringify({ image: canvas.toDataURL("image/jpeg", 0.85).split(",")[1], mediaType: "image/jpeg", width: canvas.width, height: canvas.height }),
+    body: JSON.stringify({ image: canvas.toDataURL("image/jpeg", 0.8).split(",")[1], mediaType: "image/jpeg", width: canvas.width, height: canvas.height }),
   });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) { const e = new Error("auth"); e.auth = true; throw e; }
@@ -202,12 +202,14 @@ async function handleFiles(files) {
   files = [...files].filter((f) => f.type.startsWith("image/"));
   if (!files.length) return;
   busy += files.length;
-  let done = 0, found = 0, failed = 0;
-  const show = () => st(busy > 0 ? `Ser etter ting i ${files.length > 1 ? `bilde ${done + 1} av ${files.length}` : "bildet"} …` : "");
+  let done = 0, found = 0, failed = 0, authStop = false;
+  const show = () => st(busy > 0 ? `Ser etter ting i ${files.length > 1 ? `${files.length - done} bilder` : "bildet"} …` : "");
   show();
-  for (const file of files) {
+  // Flere bilder gjenkjennes samtidig (tre om gangen), og hvert bilde viser funnene sine med en gang.
+  const one = async (file) => {
+    if (authStop) { done++; busy--; return; }
     let canvas;
-    try { canvas = await loadImage(file); } catch { failed++; done++; busy--; continue; }
+    try { canvas = await loadImage(file); } catch { failed++; done++; busy--; show(); return; }
     try {
       const list = await identifyCanvas(canvas);
       if (!list.length) addCand({ navn: "", bilde: crop(canvas), sikkerhet: 0 });
@@ -221,19 +223,20 @@ async function handleFiles(files) {
       }
     } catch (e) {
       failed++;
-      addCand({ navn: "", bilde: crop(canvas) });
-      if (e.auth) {
-        busy -= files.length - done; done = files.length;
-        if (sb && !session) { st("Logg inn først (under «Mine eiendeler»), så kan du prøve igjen.", 1); $("l_email").focus(); }
-        else { $("pw").hidden = false; $("pw_in").focus(); st("Skriv inn passordet for appen først.", 1); }
-        return;
-      }
+      if (e.auth) authStop = true; else addCand({ navn: "", bilde: crop(canvas) });
     }
     done++; busy--; show();
+  };
+  const queue = [...files];
+  await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => { while (queue.length) await one(queue.shift()); }));
+  if (authStop) {
+    if (sb && !session) { st("Logg inn først (under «Meg»), så kan du prøve igjen.", 1); showView("meg"); $("l_email").focus(); }
+    else { $("pw").hidden = false; $("pw_in").focus(); st("Skriv inn passordet for appen først.", 1); }
+    return;
   }
   if (failed && !found) st((navigator.onLine ? "Gjenkjenningen feilet." : "Du er frakoblet.") + " Bildet ligger under, så du kan fylle inn selv.", 1);
   else st(found ? `Fant ${found} ting. Fjern haken på det du ikke vil ha med, og trykk «Lagre».` : "Fant ingen tydelige eiendeler. Fyll inn selv eller prøv et nytt bilde.");
-  $("found").scrollIntoView({ behavior: "smooth", block: "start" });
+  $("found").scrollIntoView?.({ behavior: "smooth", block: "start" });
 }
 
 $("drop").onclick = () => $("file").click();

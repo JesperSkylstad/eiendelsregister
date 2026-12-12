@@ -76,15 +76,20 @@ function getClient() {
 
 // Haiku er billigst (noen få øre per bilde). Sett CLAUDE_MODEL=claude-opus-5-5 for best kvalitet.
 export const DEFAULT_MODEL = "claude-haiku-5-5";
+// Disse godtar thinking: disabled (på effort high eller lavere). Uten tenking svarer modellen mye raskere,
+// og for å kjenne igjen ting på et bilde trengs den ikke.
+const NO_THINKING_MODELS = ["claude-haiku-5-5", "claude-opus-5", "claude-sonnet-5"];
+const speed = (model) => NO_THINKING_MODELS.includes(model) ? { thinking: { type: "disabled" } } : {};
 // Server-side fallback ved avslag finnes for disse, ikke for Haiku.
 const FALLBACK_MODELS = ["claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-fable-5-1"];
 
 export function requestParams({ image, mediaType, width, height }, model = process.env.CLAUDE_MODEL || DEFAULT_MODEL) {
   const params = {
     model,
-    max_tokens: 16000,
+    max_tokens: 8000,
+    ...speed(model),
     output_config: {
-      effort: "medium",
+      effort: "low",
       format: { type: "json_schema", schema: SCHEMA },
     },
     messages: [{
@@ -132,7 +137,8 @@ export function estimateParams({ navn, merke, tilstand }, model = process.env.CL
   const ting = [navn.trim(), merke?.trim() && !navn.toLowerCase().includes(merke.trim().toLowerCase()) ? `(merke/modell: ${merke.trim()})` : ""].filter(Boolean).join(" ");
   const params = {
     model,
-    max_tokens: 4000,
+    max_tokens: 1000,
+    ...speed(model),
     output_config: { effort: "low", format: { type: "json_schema", schema: ESTIMATE_SCHEMA } },
     messages: [{
       role: "user",
