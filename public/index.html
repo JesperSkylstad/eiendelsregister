@@ -71,6 +71,32 @@ li.it img,li.it .ph{width:72px;height:72px;object-fit:cover;border-radius:8px;ba
 .val{font:400 18px "Libre Caslon Text",serif;text-align:end}
 .val button{display:block;margin:6px 0 0 auto;min-height:36px;font-size:13px;padding:0 10px}
 .val button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.tabs{display:flex;gap:6px;margin:0 0 18px;border-bottom:1px solid var(--rule)}
+.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:0 12px}
+.tabs button[aria-selected=true]{border-bottom-color:var(--acc);color:var(--acc)}
+.badge{display:inline-block;min-width:20px;padding:0 6px;border-radius:10px;background:var(--acc);color:#fff;font-size:12px;line-height:20px;text-align:center}
+#tabLan h3{margin:22px 0 4px}
+.ll .val button+button{margin-top:6px}
+.nmb{all:unset;cursor:pointer;display:block}.nmb:hover .nm{text-decoration:underline}.nmb:focus-visible{outline:3px solid var(--acc2)}
+.lnk{all:unset;cursor:pointer;color:var(--acc2);text-decoration:underline;font-size:13px}
+.warn{color:light-dark(#8a5300,#f0b75e);font-weight:600}.late{color:light-dark(#b3261e,#ff8a80)}
+li.ed{padding:14px;margin:8px 0;border-radius:12px;background:var(--card)}
+.edf{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.edf .w2{grid-column:1/-1}
+.edf input,.edf select,.edf textarea{font:inherit;padding:8px 10px;border-radius:8px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);min-width:0}
+.edf .inl{display:flex;gap:6px}.edf .inl input{flex:1}.edf .inl button{min-height:38px;padding:0 10px;font-size:13px}
+.edf .rc{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.edf .rc button{min-height:38px;font-size:13px;padding:0 12px}
+.edf .row{margin:4px 0 0}.edf .del{margin-left:auto}
+@media(max-width:600px){.edf{grid-template-columns:minmax(0,1fr)}}
+.due{font-size:12px;margin:0 0 6px}.due input{font:inherit;padding:6px;border-radius:8px;border:1px solid var(--rule);background:var(--bg);color:var(--ink)}
+.rcdlg{border:0;border-radius:12px;padding:12px;max-width:min(92vw,700px);background:var(--bg)}.rcdlg img{display:block;max-width:100%;max-height:78vh;margin:0 auto 10px}.rcdlg::backdrop{background:rgb(0 0 0/.6)}
+.rep{display:none}
+@media print{
+body.printing>*{display:none!important}
+body.printing .rep{display:block!important;color:#000;font:11pt/1.35 Inter,sans-serif}
+.rep h1{font-size:20pt;margin:0 0 4pt}.rep h2{font-size:13pt;margin:16pt 0 4pt;display:flex;justify-content:space-between;border-bottom:1px solid #999}
+.rep table{width:100%;border-collapse:collapse}.rep th,.rep td{text-align:left;padding:4pt;border-bottom:1px solid #ddd;vertical-align:top}.rep th{font-size:9pt;color:#444}
+.rep .r{text-align:right;white-space:nowrap}.rep img{width:42pt;height:42pt;object-fit:cover}.rep .small{font-size:9pt;color:#444}.rep tr{break-inside:avoid}
+}
 .empty{color:var(--mut);padding:30px 0;text-align:center}
 .bar{height:8px;border-radius:4px;background:var(--rule);overflow:hidden;margin-top:3px}.bar i{display:block;height:100%;background:var(--acc2)}
 .cats{display:grid;gap:8px;margin:0 0 18px}.cats div{font-size:13px}
@@ -103,7 +129,7 @@ li.it img,li.it .ph{width:72px;height:72px;object-fit:cover;border-radius:8px;ba
 </div>
 </section>
 <section>
-<h2>Mine eiendeler</h2>
+<h2>Oversikt</h2>
 <div class="acct" id="acct" hidden>
 <p id="acctTxt" class="note"></p>
 <form id="login" class="login" hidden>
@@ -113,14 +139,31 @@ li.it img,li.it .ph{width:72px;height:72px;object-fit:cover;border-radius:8px;ba
 </form>
 <div class="row" id="acctBtns" hidden><button id="migrate" hidden></button><button id="logout">Logg ut</button></div>
 </div>
+<div class="tabs" id="tabs" role="tablist" hidden>
+<button role="tab" id="t_mine" aria-selected="true" aria-controls="tabMine">Mine eiendeler</button>
+<button role="tab" id="t_lan" aria-selected="false" aria-controls="tabLan">Utlån <span class="badge" id="lanBadge" hidden></span></button>
+</div>
+<div id="tabMine" role="tabpanel" aria-labelledby="t_mine">
 <div class="sum"><div><b id="tot">0 kr</b><span>samlet anslått verdi</span></div><div><b id="cnt">0</b><span>eiendeler</span></div></div>
 <div class="cats" id="cats"></div>
-<div class="tools"><input id="q" type="search" placeholder="Søk" aria-label="Søk"><select id="fc" aria-label="Filtrer kategori"><option value="">Alle kategorier</option></select><button id="csv">Last ned CSV</button></div>
+<div class="tools"><input id="q" type="search" placeholder="Søk" aria-label="Søk"><select id="fc" aria-label="Filtrer kategori"><option value="">Alle kategorier</option></select><button id="csv">Last ned CSV</button><button id="report">Forsikringsrapport (PDF)</button></div>
 <p class="note" id="where"></p>
 <ul id="list"></ul>
-<div id="lendSec" hidden><h2 style="margin-top:28px">Kan lånes av andre</h2><p class="meta">Ting andre i husstanden har merket «til utlån».</p><ul id="lend"></ul></div>
+</div>
+<div id="tabLan" role="tabpanel" aria-labelledby="t_lan" hidden>
+<div class="acct" id="pushBox" hidden><p class="note" id="pushTxt"></p><div class="row" style="margin:8px 0 0"><button id="pushOn" class="p">Slå på varsler</button></div></div>
+<p class="note" id="lanSt"></p>
+<div id="lanReq" hidden><h3>Forespørsler til deg</h3><ul class="ll" id="l_req"></ul></div>
+<div id="lanOut" hidden><h3>Du har lånt ut</h3><ul class="ll" id="l_out"></ul></div>
+<div id="lanIn" hidden><h3>Du låner</h3><ul class="ll" id="l_borrow"></ul></div>
+<h3>Kan lånes</h3>
+<p class="meta">Ting andre i husstanden har merket «til utlån». Merk dine egne med «Lån ut» under Mine eiendeler.</p>
+<ul class="ll" id="l_avail"></ul>
+</div>
 </section>
 </main>
+<dialog id="rcDlg" class="rcdlg" aria-label="Kvittering"><img id="rcImg" alt="Kvittering"><button id="rcClose" class="p">Lukk</button></dialog>
+<div id="rep" class="rep"></div>
 <script src="vendor/supabase.js"></script>
 <script src="app.js" type="module"></script>
 </body>

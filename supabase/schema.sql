@@ -45,3 +45,8 @@ drop policy if exists "utlan i husstanden" on public.items;
 create policy "utlan i husstanden" on public.items
   for select to authenticated
   using (utlan and public.i_husstand());
+
+-- Kvittering og garanti. Kvitteringsbildet hentes bare når det skal vises.
+alter table public.items add column if not exists kvittering text;
+alter table public.items add column if not exists garanti_til date;
+alter table public.items add column if not exists har_kvittering boolean generated always as (kvittering is not null) stored;

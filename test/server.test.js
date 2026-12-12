@@ -158,3 +158,29 @@ test("API: estimate krever tilgang og gir 400 ved manglende navn", async () => {
     assert.deepEqual(await ok.json(), { verdi_nok: 500, kategori: "Elektronikk" });
   });
 });
+
+test("push: VAPID-nøkler avledes stabilt fra APP_PASSWORD", async () => {
+  const { vapidKeys } = await import("../push.js");
+  const a = vapidKeys({ APP_PASSWORD: "abc" }), b = vapidKeys({ APP_PASSWORD: "abc" });
+  assert.deepEqual(a, b);
+  assert.equal(Buffer.from(a.publicKey, "base64url").length, 65);
+  assert.notDeepEqual(vapidKeys({ APP_PASSWORD: "annet" }), a);
+  assert.equal(vapidKeys({}), null);
+});
+
+test("push: varsel går til den andre parten med riktig tekst", async () => {
+  const { vapidKeys, createNotifier } = await import("../push.js");
+  const calls = [], sent = [];
+  const fetchFn = async (u, o) => {
+    calls.push([u, o?.headers?.authorization]);
+    if (u.includes("/rest/v1/laan")) return { ok: true, json: async () => [{ navn: "Telt", status: "ventende", laaner_email: "jesper@x.no", eier_email: "morten@x.no", til_dato: "2026-12-20" }] };
+    return { ok: true, json: async () => [{ endpoint: "https://push/1", p256dh: "p", auth: "a" }] };
+  };
+  const notify = createNotifier({ url: "https://s.co", key: "pub", vapid: vapidKeys({ APP_PASSWORD: "x" }), fetchFn, send: async (sub, payload) => sent.push([sub.endpoint, JSON.parse(payload)]) });
+  const id = "6f1c1f9e-2b7a-4c1e-9a7e-0d6b2f3c4a5b";
+  assert.equal(await notify("tok", id), 1);
+  assert.equal(sent[0][0], "https://push/1");
+  assert.match(sent[0][1].body, /jesper vil låne Telt til 2026-12-20/);
+  assert.ok(calls.every(([, a]) => a === "Bearer tok"));
+  await assert.rejects(notify("tok", "x'; drop"), (e) => e.status === 400);
+});

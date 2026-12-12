@@ -27,18 +27,25 @@ const localStore = (() => {
   return {
     all: () => tx("readonly", (s) => s.getAll()),
     put: (it) => tx("readwrite", (s) => s.put(it)),
+    receipt: async (id) => (await tx("readonly", (s) => s.get(id)))?.kvittering || null,
     del: (id) => tx("readwrite", (s) => s.delete(id)),
   };
 })();
 
 // --- Skylagring i Supabase (når du er logget inn) ---
-const FIELDS = "id,navn,kategori,merke,verdi,tilstand,rom,aar,beskrivelse,bilde,lagret,utlan,eier";
+const FIELDS = "id,navn,kategori,merke,verdi,tilstand,rom,aar,beskrivelse,bilde,lagret,utlan,eier,garanti_til,har_kvittering";
 const cloudStore = (sb, uid) => ({
   // Bare egne ting her; andres utlånsting hentes for seg (lendable).
   all: async () => { const { data, error } = await sb.from("items").select(FIELDS).eq("user_id", uid).order("lagret", { ascending: false }); if (error) throw error; return data; },
-  lendable: async () => { const { data, error } = await sb.from("items").select(FIELDS).eq("utlan", true).neq("user_id", uid).order("lagret", { ascending: false }); if (error) throw error; return data; },
+  lendable: async () => { const { data, error } = await sb.from("items").select(FIELDS + ",user_id").eq("utlan", true).neq("user_id", uid).order("lagret", { ascending: false }); if (error) throw error; return data; },
+  loans: async () => { const { data, error } = await sb.from("laan").select("*").order("opprettet", { ascending: false }); if (error) throw error; return data; },
+  requestLoan: async (it, til) => { const { data, error } = await sb.from("laan").insert({ item_id: it.id, eier_id: it.user_id, eier_email: it.eier, navn: it.navn, til_dato: til || null }).select("id").single(); if (error) throw error; return data.id; },
+  savePush: async (sub) => { const j = sub.toJSON(); const { error } = await sb.from("push_subs").upsert({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth }); if (error) throw error; },
+  answerLoan: async (id, status) => { const { error } = await sb.from("laan").update({ status, besvart: new Date().toISOString() }).eq("id", id); if (error) throw error; },
+  cancelLoan: async (id) => { const { error } = await sb.from("laan").delete().eq("id", id); if (error) throw error; },
   setLend: async (id, utlan) => { const { error } = await sb.from("items").update({ utlan }).eq("id", id); if (error) throw error; },
-  put: async (it) => { const { error } = await sb.from("items").upsert(it); if (error) throw error; },
+  put: async (it) => { const { har_kvittering, user_id, ...row } = it; const { error } = await sb.from("items").upsert(row); if (error) throw error; },
+  receipt: async (id) => { const { data, error } = await sb.from("items").select("kvittering").eq("id", id).single(); if (error) throw error; return data.kvittering; },
   del: async (id) => { const { error } = await sb.from("items").delete().eq("id", id); if (error) throw error; },
 });
 
@@ -269,6 +276,40 @@ function fillRooms() {
   $("rooms").innerHTML = all.map((r) => `<option value="${esc(r)}">`).join("");
 }
 
+let editing = null;
+const today = () => new Date().toLocaleDateString("sv");
+const hasRec = (i) => !!(i.har_kvittering || i.kvittering);
+function warranty(i) {
+  if (!i.garanti_til) return "";
+  const days = (new Date(i.garanti_til) - new Date(today())) / 864e5;
+  const d = new Date(i.garanti_til).toLocaleDateString("nb-NO", { day: "numeric", month: "short", year: "numeric" });
+  if (days < 0) return `<div class="meta">Garantien gikk ut ${d}</div>`;
+  if (days <= 60) return `<div class="meta warn">Garantien går ut ${d}</div>`;
+  return `<div class="meta">Garanti til ${d}</div>`;
+}
+function itemRow(i) {
+  const l = loans.find((x) => x.item_id === i.id && x.status === "godkjent");
+  return `<li class="it">${thumb(i.bilde)}<div><button class="nmb" data-edit="${esc(i.id)}" aria-label="Rediger ${esc(i.navn)}"><span class="nm">${esc(i.navn)}</span></button><div class="meta">${esc([i.kategori, i.merke, i.tilstand, i.rom, i.aar].filter(Boolean).join(" · "))}</div>${l ? `<div class="meta"><b>Utlånt til ${who(l.laaner_email)}</b>${l.til_dato ? ` til ${dato(l.til_dato)}` : ""}</div>` : ""}${warranty(i)}${hasRec(i) ? `<div class="meta"><button class="lnk" data-rcpt="${esc(i.id)}">Vis kvittering</button></div>` : ""}${i.beskrivelse ? `<div class="meta">${esc(i.beskrivelse)}</div>` : ""}</div><div class="val">${kr(i.verdi)}${session ? `<button data-lend="${esc(i.id)}" class="${i.utlan ? "on" : ""}" aria-pressed="${!!i.utlan}">${i.utlan ? "Til utlån ✓" : "Lån ut"}</button>` : ""}<button data-edit="${esc(i.id)}">Endre</button></div></li>`;
+}
+function editRow(i) {
+  return `<li class="ed" data-id="${esc(i.id)}"><form id="edf" class="edf">
+<label class="w2">Navn<input name="navn" value="${esc(i.navn)}" required></label>
+<label>Kategori<select name="kategori">${opts(CATS, i.kategori)}</select></label>
+<label>Verdi (kr)<span class="inl"><input name="verdi" type="number" min="0" step="1" inputmode="numeric" value="${i.verdi ?? ""}"><button type="button" id="edPrice">Ny pris</button></span></label>
+<label>Merke og modell<input name="merke" value="${esc(i.merke)}"></label>
+<label>Tilstand<select name="tilstand">${opts(CONDS, i.tilstand || "Brukt")}</select></label>
+<label>Rom<input name="rom" value="${esc(i.rom)}" list="rooms"></label>
+<label>Kjøpsår<input name="aar" type="number" min="1900" max="2100" inputmode="numeric" value="${i.aar ?? ""}"></label>
+<label>Garanti til<input name="garanti_til" type="date" value="${esc(i.garanti_til || "")}"></label>
+<label class="w2">Beskrivelse<textarea name="beskrivelse">${esc(i.beskrivelse)}</textarea></label>
+<div class="w2 rc"><span class="meta" id="rcSt">${hasRec(i) ? "Kvittering er lagret." : "Ingen kvittering."}</span>
+<button type="button" id="rcAdd">${hasRec(i) ? "Bytt kvittering" : "Legg til kvittering"}</button>${hasRec(i) ? `<button type="button" data-rcpt="${esc(i.id)}">Vis</button><button type="button" id="rcDel">Fjern</button>` : ""}
+<input type="file" id="rcFile" accept="image/*" hidden></div>
+<div class="w2 row"><button class="p" type="submit">Lagre endringer</button><button type="button" id="edCancel">Avbryt</button><button type="button" class="del" data-del="${esc(i.id)}">Slett</button></div>
+</form></li>`;
+}
+let pendingRec; // undefined = uendret, null = fjernet, streng = nytt bilde
+
 function render() {
   const q = $("q").value.toLowerCase(), fc = $("fc").value;
   const tot = items.reduce((s, i) => s + (i.verdi || 0), 0);
@@ -277,12 +318,40 @@ function render() {
   items.forEach((i) => by[i.kategori] = (by[i.kategori] || 0) + (i.verdi || 0));
   const top = Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 5);
   $("cats").innerHTML = tot ? top.map(([c, v]) => `<div>${esc(c)} · ${kr(v)}<div class="bar"><i style="width:${(v / tot * 100).toFixed(1)}%"></i></div></div>`).join("") : "";
-  const vis = items.filter((i) => (!fc || i.kategori === fc) && (!q || [i.navn, i.merke, i.rom, i.beskrivelse, i.kategori].join(" ").toLowerCase().includes(q)));
-  $("list").innerHTML = vis.length ? vis.map((i) => `<li class="it">${i.bilde?.startsWith("data:image/") ? `<img alt="" src="${esc(i.bilde)}">` : `<div class="ph"></div>`}<div><div class="nm">${esc(i.navn)}</div><div class="meta">${esc([i.kategori, i.merke, i.tilstand, i.rom].filter(Boolean).join(" · "))}</div>${i.beskrivelse ? `<div class="meta">${esc(i.beskrivelse)}</div>` : ""}</div><div class="val">${kr(i.verdi)}${session ? `<button data-lend="${esc(i.id)}" class="${i.utlan ? "on" : ""}" aria-pressed="${!!i.utlan}">${i.utlan ? "Til utlån ✓" : "Lån ut"}</button>` : ""}<button data-del="${esc(i.id)}" aria-label="Slett ${esc(i.navn)}">Slett</button></div></li>`).join("")
+  const vis = items.filter((i) => i.id === editing || ((!fc || i.kategori === fc) && (!q || [i.navn, i.merke, i.rom, i.beskrivelse, i.kategori].join(" ").toLowerCase().includes(q))));
+  $("list").innerHTML = vis.length ? vis.map((i) => i.id === editing ? editRow(i) : itemRow(i)).join("")
     : `<li class="empty">${items.length ? "Ingen treff." : "Ingen eiendeler ennå. Ta et bilde for å starte."}</li>`;
 }
 
+async function showReceipt(id) {
+  const it = items.find((i) => i.id === id);
+  let src = typeof pendingRec === "string" && editing === id ? pendingRec : it?.kvittering;
+  try { src ||= await store.receipt(id); } catch {}
+  if (!src?.startsWith("data:image/")) return st("Fant ikke kvitteringen.", true);
+  $("rcImg").src = src; $("rcDlg").showModal();
+}
+$("rcClose").onclick = () => $("rcDlg").close();
+
 $("list").onclick = async (e) => {
+  const rc = e.target.closest("[data-rcpt]");
+  if (rc) { e.preventDefault(); return showReceipt(rc.dataset.rcpt); }
+  const ed = e.target.closest("[data-edit]");
+  if (ed) { editing = ed.dataset.edit; pendingRec = undefined; render(); $("edf")?.querySelector("[name=navn]")?.focus(); return; }
+  if (e.target.id === "edCancel") { editing = null; render(); return; }
+  if (e.target.id === "rcAdd") return $("rcFile").click();
+  if (e.target.id === "rcDel") { pendingRec = null; $("rcSt").textContent = "Kvitteringen fjernes når du lagrer."; return; }
+  if (e.target.id === "edPrice") {
+    const f = $("edf").elements, b = e.target;
+    b.disabled = true; b.textContent = "Henter …";
+    try {
+      const res = await fetch("api/estimate", { method: "POST", headers: authHeaders(), body: JSON.stringify({ navn: f.navn.value, merke: f.merke.value || null, tilstand: f.tilstand.value }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Fikk ikke hentet pris.");
+      f.verdi.value = data.verdi_nok;
+    } catch (err) { st(err.message, true); }
+    b.disabled = false; b.textContent = "Ny pris";
+    return;
+  }
   const lb = e.target.closest("[data-lend]");
   if (lb) {
     const it = items.find((i) => i.id === lb.dataset.lend);
@@ -293,15 +362,66 @@ $("list").onclick = async (e) => {
   }
   const b = e.target.closest("[data-del]");
   if (!b) return;
-  if (!b.dataset.c) { b.dataset.c = 1; b.textContent = "Bekreft"; return; }
+  if (!b.dataset.c) { b.dataset.c = 1; b.textContent = "Bekreft sletting"; return; }
   await store.del(b.dataset.del);
-  items = items.filter((i) => i.id !== b.dataset.del); render();
+  items = items.filter((i) => i.id !== b.dataset.del); editing = null; render();
 };
+
+$("list").addEventListener("change", async (e) => {
+  if (e.target.id !== "rcFile" || !e.target.files[0]) return;
+  try {
+    const c = await loadImage(e.target.files[0]);
+    pendingRec = c.toDataURL("image/jpeg", 0.7);
+    $("rcSt").textContent = "Ny kvittering lagres når du trykker «Lagre endringer».";
+  } catch { st("Kunne ikke lese bildet.", true); }
+});
+
+$("list").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.target, f = form.elements, it = items.find((i) => i.id === editing);
+  if (!it) return;
+  const num = (v) => v === "" ? null : Math.round(+v);
+  const upd = {
+    ...it,
+    navn: f.navn.value.trim() || "Uten navn", kategori: f.kategori.value, verdi: num(f.verdi.value) || 0,
+    merke: f.merke.value.trim(), tilstand: f.tilstand.value, rom: f.rom.value.trim(), aar: num(f.aar.value),
+    garanti_til: f.garanti_til.value || null, beskrivelse: f.beskrivelse.value.trim(),
+  };
+  if (pendingRec !== undefined) { upd.kvittering = pendingRec; upd.har_kvittering = !!pendingRec; }
+  const btn = form.querySelector("[type=submit]"); btn.disabled = true;
+  try {
+    await store.put(upd);
+    if (store !== localStore) delete upd.kvittering; // hentes ved behov
+    Object.assign(it, upd); if (store !== localStore) delete it.kvittering;
+    if (upd.rom) rememberRoom(upd.rom);
+    editing = null; pendingRec = undefined; render(); st("Endringene er lagret.");
+  } catch { btn.disabled = false; st("Fikk ikke lagret. Prøv igjen.", true); }
+});
+
+// Forsikringsrapport: en utskriftsvennlig side som lagres som PDF fra utskriftsdialogen.
+$("report").onclick = () => {
+  const groups = {};
+  for (const i of items) (groups[i.rom || "Uten rom"] ||= []).push(i);
+  const tot = items.reduce((s, i) => s + (i.verdi || 0), 0);
+  const rooms = Object.keys(groups).sort((a, b) => a === "Uten rom" ? 1 : b === "Uten rom" ? -1 : a.localeCompare(b, "nb"));
+  $("rep").innerHTML = `<h1>Eiendelsoversikt</h1>
+<p>${esc(session?.user.email || "")} · laget ${new Date().toLocaleDateString("nb-NO", { day: "numeric", month: "long", year: "numeric" })} · ${items.length} eiendeler · samlet anslått verdi <b>${kr(tot)}</b></p>
+<p class="small">Verdiene er anslått bruktverdi i dag, ikke nypris.</p>
+${rooms.map((r) => `<h2>${esc(r)} <span>${kr(groups[r].reduce((s, i) => s + (i.verdi || 0), 0))}</span></h2>
+<table><thead><tr><th></th><th>Eiendel</th><th>Kategori</th><th>Merke/modell</th><th>Tilstand</th><th>Kjøpsår</th><th>Garanti</th><th>Kvittering</th><th class="r">Verdi</th></tr></thead><tbody>
+${groups[r].map((i) => `<tr><td>${i.bilde?.startsWith("data:image/") ? `<img alt="" src="${esc(i.bilde)}">` : ""}</td><td><b>${esc(i.navn)}</b>${i.beskrivelse ? `<br><span class="small">${esc(i.beskrivelse)}</span>` : ""}</td><td>${esc(i.kategori)}</td><td>${esc(i.merke)}</td><td>${esc(i.tilstand)}</td><td>${esc(i.aar || "")}</td><td>${esc(i.garanti_til || "")}</td><td>${hasRec(i) ? "Ja" : ""}</td><td class="r">${kr(i.verdi)}</td></tr>`).join("")}
+</tbody></table>`).join("")}`;
+  document.body.classList.add("printing");
+  const done = () => { document.body.classList.remove("printing"); window.removeEventListener("afterprint", done); };
+  window.addEventListener("afterprint", done);
+  window.print();
+};
+
 $("q").oninput = render; $("fc").onchange = render;
 
 $("csv").onclick = () => {
-  const h = ["Navn","Kategori","Merke/modell","Tilstand","Rom","Kjøpsår","Verdi (kr)","Beskrivelse","Lagret","Til utlån"];
-  const rows = items.map((i) => [i.navn, i.kategori, i.merke, i.tilstand, i.rom, i.aar || "", i.verdi, i.beskrivelse, (i.lagret || "").slice(0, 10), i.utlan ? "Ja" : ""]);
+  const h = ["Navn","Kategori","Merke/modell","Tilstand","Rom","Kjøpsår","Verdi (kr)","Beskrivelse","Lagret","Til utlån","Garanti til","Kvittering"];
+  const rows = items.map((i) => [i.navn, i.kategori, i.merke, i.tilstand, i.rom, i.aar || "", i.verdi, i.beskrivelse, (i.lagret || "").slice(0, 10), i.utlan ? "Ja" : "", i.garanti_til || "", hasRec(i) ? "Ja" : ""]);
   const csv = "﻿" + [h, ...rows].map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(";")).join("\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
@@ -322,18 +442,113 @@ async function load() {
   render();
   fillRooms();
   updateAccount();
-  loadLendable();
+  loadLan();
 }
 
-// Ting andre i husstanden har merket «til utlån».
-async function loadLendable() {
-  const show = (html) => { $("lendSec").hidden = !html; $("lend").innerHTML = html || ""; };
-  if (!session || !store.lendable) return show("");
-  try {
-    const list = await store.lendable();
-    show(list.map((i) => `<li class="it">${i.bilde?.startsWith("data:image/") ? `<img alt="" src="${esc(i.bilde)}">` : `<div class="ph"></div>`}<div><div class="nm">${esc(i.navn)}</div><div class="meta">${esc([i.kategori, i.merke, i.tilstand].filter(Boolean).join(" · "))}</div><div class="meta">Eies av ${esc((i.eier || "ukjent").split("@")[0])}</div></div><div class="val">${kr(i.verdi)}</div></li>`).join(""));
-  } catch { show(""); }
+// --- Utlån-fanen ---
+let loans = [], avail = [];
+const who = (e) => esc((e || "ukjent").split("@")[0]);
+const dato = (t) => t ? new Date(t).toLocaleDateString("nb-NO", { day: "numeric", month: "short" }) : "";
+const thumb = (b) => b?.startsWith("data:image/") ? `<img alt="" src="${esc(b)}">` : `<div class="ph"></div>`;
+const row = (img, nm, meta, btns = "") => `<li class="it">${img}<div><div class="nm">${esc(nm)}</div><div class="meta">${meta}</div></div><div class="val">${btns}</div></li>`;
+
+function showTab(t) {
+  const lan = t === "lan" && !!session;
+  $("tabMine").hidden = lan; $("tabLan").hidden = !lan;
+  $("t_mine").setAttribute("aria-selected", !lan); $("t_lan").setAttribute("aria-selected", lan);
+  if (lan) loadLan();
 }
+$("t_mine").onclick = () => showTab("mine");
+$("t_lan").onclick = () => showTab("lan");
+
+async function loadLan() {
+  $("tabs").hidden = !session;
+  if (!session || !store.loans) { loans = []; avail = []; showTab("mine"); return; }
+  try {
+    [loans, avail] = await Promise.all([store.loans(), store.lendable()]);
+    $("lanSt").textContent = "";
+  } catch { $("lanSt").textContent = "Fikk ikke hentet utlån. Prøv igjen."; }
+  renderLan(); render(); updatePushBox();
+}
+
+function renderLan() {
+  const me = session?.user.id;
+  const bilde = (id) => (items.find((i) => i.id === id) || avail.find((i) => i.id === id))?.bilde;
+  const req = loans.filter((l) => l.eier_id === me && l.status === "ventende");
+  const out = loans.filter((l) => l.eier_id === me && l.status === "godkjent");
+  const inn = loans.filter((l) => l.laaner_id === me && l.status === "godkjent");
+  const mine = (id) => loans.find((l) => l.item_id === id && l.laaner_id === me && ["ventende", "godkjent", "avslatt"].includes(l.status));
+  $("lanBadge").hidden = !req.length; $("lanBadge").textContent = req.length;
+  $("lanReq").hidden = !req.length;
+  const due = (l) => l.til_dato ? (l.til_dato < today() ? ` · <b class="late">skulle vært levert ${dato(l.til_dato)}</b>` : ` · til ${dato(l.til_dato)}`) : "";
+  $("l_req").innerHTML = req.map((l) => row(thumb(bilde(l.item_id)), l.navn, `${who(l.laaner_email)} vil låne · spurt ${dato(l.opprettet)}${l.til_dato ? ` · trenger den til ${dato(l.til_dato)}` : ""}`,
+    `<button class="p" data-ans="godkjent" data-id="${esc(l.id)}">Godkjenn</button><button data-ans="avslatt" data-id="${esc(l.id)}">Avslå</button>`)).join("");
+  $("lanOut").hidden = !out.length;
+  $("l_out").innerHTML = out.map((l) => row(thumb(bilde(l.item_id)), l.navn, `Lånt ut til <b>${who(l.laaner_email)}</b> siden ${dato(l.besvart)}${due(l)}`,
+    `<button data-ans="levert" data-id="${esc(l.id)}">Levert tilbake</button>`)).join("");
+  $("lanIn").hidden = !inn.length;
+  $("l_borrow").innerHTML = inn.map((l) => row(thumb(bilde(l.item_id)), l.navn, `Lånt av ${who(l.eier_email)} siden ${dato(l.besvart)}${due(l)}`)).join("");
+  $("l_avail").innerHTML = avail.length ? avail.map((i) => {
+    const l = mine(i.id);
+    const meta = esc([i.kategori, i.tilstand].filter(Boolean).join(" · ")) + ` · eies av ${who(i.eier)}`;
+    const ask = (label) => `<label class="due">Trenger til (valgfritt)<input type="date" min="${today()}" data-due="${esc(i.id)}"></label><button class="p" data-req="${esc(i.id)}">${label}</button>`;
+    const btn = !l ? ask("Be om å få låne")
+      : l.status === "ventende" ? `<span class="meta">Venter på svar</span><button data-cancel="${esc(l.id)}">Trekk</button>`
+      : l.status === "godkjent" ? `<span class="meta">Du låner denne</span>`
+      : `<span class="meta">Avslått</span>${ask("Spør igjen")}`;
+    return row(thumb(i.bilde), i.navn, meta, btn);
+  }).join("") : `<li class="empty">Ingen andre har merket noe til utlån ennå.</li>`;
+}
+
+// --- Push-varsler ---
+let vapidKey = null;
+function notifyLoan(id) {
+  if (!id || !session) return;
+  fetch("api/notify", { method: "POST", headers: authHeaders(), body: JSON.stringify({ laan_id: id }) }).catch(() => {});
+}
+const pushOk = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+async function updatePushBox() {
+  const box = $("pushBox");
+  box.hidden = !session || !vapidKey;
+  if (box.hidden) return;
+  const ios = /iphone|ipad/i.test(navigator.userAgent) && !navigator.standalone;
+  if (!pushOk()) { $("pushTxt").textContent = ios ? "På iPhone må appen legges til på Hjem-skjermen (Del → Legg til på Hjem-skjerm) for å få varsler." : "Denne nettleseren støtter ikke varsler."; $("pushOn").hidden = true; return; }
+  const reg = await navigator.serviceWorker.ready.catch(() => null);
+  const sub = await reg?.pushManager.getSubscription().catch(() => null);
+  const on = sub && Notification.permission === "granted";
+  $("pushTxt").textContent = on ? "Varsler er på for denne enheten." : Notification.permission === "denied" ? "Varsler er blokkert i nettleserinnstillingene." : "Få beskjed når noen vil låne noe av deg, eller svarer på forespørselen din.";
+  $("pushOn").hidden = on || Notification.permission === "denied";
+}
+$("pushOn").onclick = async () => {
+  try {
+    if (await Notification.requestPermission() !== "granted") return updatePushBox();
+    const reg = await navigator.serviceWorker.ready;
+    const key = Uint8Array.from(atob(vapidKey.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    await store.savePush(sub);
+  } catch { $("pushTxt").textContent = "Fikk ikke slått på varsler. Prøv igjen."; return; }
+  updatePushBox();
+};
+
+$("tabLan").onclick = async (e) => {
+  const b = e.target.closest("button[data-ans],button[data-req],button[data-cancel]");
+  if (!b) return;
+  b.disabled = true;
+  try {
+    if (b.dataset.ans) {
+      await store.answerLoan(b.dataset.id, b.dataset.ans);
+      if (b.dataset.ans !== "levert") notifyLoan(b.dataset.id);
+    } else if (b.dataset.cancel) await store.cancelLoan(b.dataset.cancel);
+    else {
+      // «Spør igjen» etter avslag: det gamle avslaget blir liggende, det sendes bare en ny forespørsel.
+      const til = [...$("tabLan").querySelectorAll("[data-due]")].find((x) => x.dataset.due === b.dataset.req)?.value;
+      notifyLoan(await store.requestLoan(avail.find((i) => i.id === b.dataset.req), til));
+    }
+  } catch (err) {
+    $("lanSt").textContent = /duplicate|unique/i.test(err?.message || "") ? "Den er allerede forespurt eller utlånt." : "Det gikk ikke. Prøv igjen.";
+  }
+  await loadLan();
+};
 
 async function updateAccount() {
   if (!sb) return;
@@ -378,6 +593,7 @@ $("migrate").onclick = async () => {
 async function start() {
   try {
     const cfg = await fetch("api/config").then((r) => r.json());
+    vapidKey = cfg.vapidPublicKey || null;
     if (cfg.supabaseUrl && window.supabase) {
       sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey);
       session = (await sb.auth.getSession()).data.session;
@@ -389,7 +605,8 @@ async function start() {
       });
     }
   } catch { /* uten nett eller uten Supabase: bruk lokal lagring */ }
-  load();
+  await load();
+  if (new URLSearchParams(location.search).get("tab") === "lan") showTab("lan");
 }
 start();
 
