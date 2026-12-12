@@ -138,6 +138,8 @@ ul.grid li.ed,ul.grid li.empty{grid-column:1/-1}
 .hh li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--rule)}.hh button{min-height:34px;font-size:13px;padding:0 10px}
 .hhf{display:flex;gap:8px;align-items:end;margin-top:10px}.hhf label{flex:1}
 .acct h3{margin:0 0 4px;font:600 16px Inter,sans-serif}
+#krHist{margin-top:10px;font-size:14px}#krHist summary{cursor:pointer;color:var(--mut);min-height:32px;display:flex;align-items:center}
+button.danger{color:#b3261e;border-color:#b3261e}
 .chk{display:flex!important;align-items:center;gap:10px;font-size:15px;color:var(--ink)}.edf .chk input{width:22px;height:22px;accent-color:var(--acc)}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:12px;background:var(--card);margin-bottom:6px}.seg button{border:0;background:none;min-height:40px}.seg button[aria-pressed=true]{background:var(--bg);color:var(--acc2);box-shadow:0 1px 4px rgb(0 0 0/.15)}
 .kr{margin:4px 0}.kr b{font:400 30px "Libre Caslon Text",serif}
@@ -212,6 +214,7 @@ ul.grid li.ed,ul.grid li.empty{grid-column:1/-1}
 <label>E-post<input id="l_email" type="email" autocomplete="email" required></label>
 <label>Passord<input id="l_pw" type="password" autocomplete="current-password" minlength="8" required></label>
 <div class="row" style="margin:0"><button class="p" type="submit" id="l_in">Logg inn</button><button type="button" id="l_up">Opprett konto</button></div>
+<p class="note">Når du oppretter konto, gjelder <a href="/personvern" target="_blank">personvernerklæringen</a>.</p>
 </form>
 <div class="row" id="acctBtns" hidden><button id="migrate" hidden></button><button id="logout">Logg ut</button></div>
 </div>
@@ -221,6 +224,7 @@ ul.grid li.ed,ul.grid li.empty{grid-column:1/-1}
 <p class="note">Prisen dekker bare det bildegjenkjenningen og Vipps faktisk koster. Se <a href="/salgsbetingelser" target="_blank">salgsbetingelser</a> (14 dagers angrerett på ubrukte bilder).</p>
 <div class="pk" id="krPk"></div>
 <p class="note" id="krSt"></p>
+<details id="krHist" hidden><summary>Kjøpshistorikk</summary><ul class="hh" id="krList"></ul></details>
 </div>
 <div class="acct" id="hhBox" hidden>
 <h3>Husstanden</h3>
@@ -233,7 +237,14 @@ ul.grid li.ed,ul.grid li.empty{grid-column:1/-1}
 <h3>Eksport</h3>
 <div class="row" style="margin:6px 0 0"><button id="report" class="p">Forsikringsrapport (PDF)</button><button id="csv">Last ned CSV</button></div>
 </div>
+<div class="acct" id="delBox" hidden>
+<h3>Personvern og konto</h3>
+<p class="note">Les <a href="/personvern" target="_blank">personvernerklæringen</a>. Sletter du kontoen, forsvinner eiendeler, kvitteringer, utlån og bildesaldo for godt. Ubrukte bilder refunderes ikke automatisk.</p>
+<div class="row" style="margin:6px 0 0"><button id="delAcct" class="danger">Slett kontoen min</button></div>
+<p class="note" id="delSt"></p>
+</div>
 <div class="row"><button id="introAgain">Vis introduksjonen</button></div>
+<p class="note"><a href="/om" target="_blank">Om tjenesten</a> · <a href="/salgsbetingelser" target="_blank">Salgsbetingelser</a> · <a href="/personvern" target="_blank">Personvern</a></p>
 </section>
 </main>
 

@@ -288,3 +288,17 @@ test("/om og /salgsbetingelser er offentlige og viser selger, priser og angreret
     for (const ord of ["Betaling", "Angrerett", "Retur", "reklamasjon", "post@test.no"]) assert.match(sb, new RegExp(ord));
   });
 });
+
+test("/personvern er offentlig, og konto kan slettes med service-nøkkel", async () => {
+  const calls = [];
+  const fetchFn = async (u, o = {}) => { calls.push([o.method || "GET", u.replace("https://s.co", "")]); return { ok: true, status: 200, json: async () => null }; };
+  const verifyToken = async () => ({ id: "u1", email: "A@x.no", free: false });
+  await withServer({ password: "", verifyToken, supabase: { url: "https://s.co", key: "k" }, serviceKey: "sk", fetchFn, selger: { navn: "S", epost: "s@x.no" } }, async (url) => {
+    const pv = await (await fetch(url + "/personvern")).text();
+    for (const ord of ["Behandlingsansvarlig", "Anthropic", "Datatilsynet", "Slette", "s@x.no"]) assert.match(pv, new RegExp(ord, "i"));
+    assert.equal((await fetch(url + "/api/konto", { method: "DELETE" })).status, 401);
+    const r = await fetch(url + "/api/konto", { method: "DELETE", headers: { authorization: "Bearer t" } });
+    assert.equal(r.status, 200);
+    assert.deepEqual(calls, [["DELETE", "/rest/v1/husstand?email=eq.a%40x.no"], ["DELETE", "/auth/v1/admin/users/u1"]]);
+  });
+});

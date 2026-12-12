@@ -25,7 +25,7 @@ a{color:#1f6f5c}table{border-collapse:collapse;margin:.5em 0}td,th{padding:6px 1
 nav{display:flex;gap:16px;margin-bottom:18px;font-size:.95rem}.box{background:#fff;border:1px solid #e3e0d8;border-radius:12px;padding:14px 16px}
 small{color:#5b6475}
 </style></head><body>
-<nav><a href="/">Åpne appen</a><a href="/om">Om tjenesten</a><a href="/salgsbetingelser">Salgsbetingelser</a></nav>
+<nav><a href="/">Åpne appen</a><a href="/om">Om tjenesten</a><a href="/salgsbetingelser">Salgsbetingelser</a><a href="/personvern">Personvern</a></nav>
 ${innhold}
 </body></html>`;
 
@@ -88,9 +88,50 @@ ${pristabell(pakker)}
 <p>Hvis det er feil ved det du har kjøpt, for eksempel at bildene ikke kom på saldoen, eller at gjenkjenningen ikke virker, må du si fra innen rimelig tid etter at du oppdaget det. Ta kontakt på e-post, så retter vi feilen, gir deg nye bilder eller betaler tilbake. Bilder som går tapt fordi gjenkjenningen feiler, blir ikke trukket fra saldoen.</p>
 
 <h2>9. Personopplysninger</h2>
-<p>Vi bruker bare e-postadressen din og kjøpshistorikken til å levere tjenesten og føre regnskap. Vi selger ikke opplysninger om deg.</p>
+<p>Se <a href="/personvern">personvernerklæringen</a>. Vi selger ikke opplysninger om deg.</p>
 
 <h2>10. Konfliktløsning</h2>
 <p>Ta kontakt med oss først, så prøver vi å finne en løsning. Kommer vi ikke til enighet, kan du klage til <a href="https://www.forbrukerradet.no">Forbrukerrådet</a>, som kan mekle.</p>
 <p><small>${navn} kan endre disse betingelsene. Endringer gjelder bare kjøp gjort etter at de er publisert.</small></p>`);
+}
+
+export function personvern(s) {
+  const epost = s.epost ? `<a href="mailto:${esc(s.epost)}">${esc(s.epost)}</a>` : "selger";
+  return side("Personvernerklæring", `<h1>Personvernerklæring</h1>
+<p><small>Gjelder fra 12. desember 2026.</small></p>
+<p>Her står det hvilke opplysninger Eiendelsregister lagrer om deg, hvorfor, hvor lenge og hvilke rettigheter du har.</p>
+
+<h2>Behandlingsansvarlig</h2>
+${kontakt(s)}
+
+<h2>Hva vi lagrer og hvorfor</h2>
+<table>
+<tr><th>Opplysning</th><th>Formål</th><th>Grunnlag</th></tr>
+<tr><td>E-post og passord (kryptert)</td><td>Innlogging</td><td>Avtale</td></tr>
+<tr><td>Eiendelene dine: navn, verdi, rom, beskrivelse, små bilder, kvitteringer og garantidatoer</td><td>Selve tjenesten</td><td>Avtale</td></tr>
+<tr><td>Utlån og forespørsler i husstanden</td><td>Utlånsfunksjonen</td><td>Avtale</td></tr>
+<tr><td>E-postadresser du inviterer til husstanden</td><td>Gi dem tilgang</td><td>Berettiget interesse</td></tr>
+<tr><td>Bildesaldo og kjøp (beløp, dato, Vipps-referanse)</td><td>Levere bildepakker og føre regnskap</td><td>Avtale og bokføringsplikt</td></tr>
+<tr><td>Varslingsabonnement (hvis du slår på varsler)</td><td>Sende varsler om utlån</td><td>Samtykke</td></tr>
+</table>
+<p>Vi bruker ikke informasjonskapsler til sporing eller reklame, og vi selger eller deler ikke opplysningene dine med annonsører. Appen lagrer bare innstillinger og innlogging lokalt i nettleseren din.</p>
+
+<h2>Bilder du tar</h2>
+<p>Når du tar et bilde for gjenkjenning, sendes det til Anthropic (Claude), som finner ut hva som er på bildet. Anthropic bruker ikke bildene til å trene modellene sine og sletter dem etter kort tid. Vi lagrer bare et lite utsnitt av hver ting i listen din, ikke hele bildet.</p>
+
+<h2>Hvem som behandler opplysningene for oss</h2>
+<ul>
+<li><b>Supabase</b>: database og innlogging, lagret i EU (Stockholm).</li>
+<li><b>Render</b>: drift av nettsiden.</li>
+<li><b>Anthropic</b>: bildegjenkjenning og prisanslag (USA).</li>
+<li><b>Vipps MobilePay</b>: betaling.</li>
+</ul>
+<p>Leverandører utenfor EU/EØS er bundet av EUs standardkontrakter eller tilsvarende garantier for overføring.</p>
+
+<h2>Hvor lenge</h2>
+<p>Vi lagrer opplysningene så lenge du har konto. Sletter du kontoen, sletter vi eiendeler, kvitteringer, utlån, saldo og varslingsabonnement med en gang. Kjøpsopplysninger må vi ta vare på i fem år etter bokføringsloven, men da uten kobling til deg.</p>
+
+<h2>Dine rettigheter</h2>
+<p>Du kan be om innsyn i, retting av og sletting av opplysningene dine, og du kan få dem utlevert. Mye kan du gjøre selv i appen: rette eiendeler, laste ned listen som CSV og slette kontoen under «Meg». Ellers kontakter du ${epost}.</p>
+<p>Mener du at vi behandler opplysningene dine i strid med reglene, kan du klage til <a href="https://www.datatilsynet.no">Datatilsynet</a>.</p>`);
 }

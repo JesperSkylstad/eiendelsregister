@@ -620,6 +620,7 @@ async function updateAccount() {
     : "Logg inn for å lagre listen på brukeren din, så finner du den igjen på alle enheter og kan låne med husstanden.";
   $("who").textContent = session ? session.user.email.split("@")[0] : "";
   loadHousehold(); loadCredits();
+  $("delBox").hidden = !session;
   $("migrate").hidden = true;
   if (session) {
     const local = await localStore.all().catch(() => []);
@@ -646,8 +647,34 @@ async function loadCredits() {
     $("krBox").hidden = false; showCredits(d.bilder);
     $("krPk").innerHTML = d.vipps ? d.pakker.map((p) => `<button data-kr="${p.kr}">Betal ${p.kr} kr med Vipps<small>${new Intl.NumberFormat("nb-NO").format(p.bilder)} bilder</small></button>`).join("") : "";
     $("krSt").textContent = d.vipps ? "" : "Påfylling er ikke slått på ennå.";
+    await loadPurchases();
   } catch {}
 }
+// Kjøpshistorikk (bare betalte kjøp; radtilgang sørger for at man bare ser sine egne).
+async function loadPurchases() {
+  $("krHist").hidden = true;
+  if (!sb || !session) return;
+  const { data, error } = await sb.from("kjop").select("reference,belop_ore,bilder,betalt").eq("status", "betalt").order("betalt", { ascending: false });
+  if (error || !data?.length) return;
+  const nf = new Intl.NumberFormat("nb-NO"), df = new Intl.DateTimeFormat("nb-NO", { dateStyle: "medium", timeStyle: "short" });
+  $("krList").innerHTML = data.map((k) => `<li><span>${esc(df.format(new Date(k.betalt)))} · ${nf.format(k.belop_ore / 100)} kr · ${nf.format(k.bilder)} bilder</span><small>${esc(k.reference.slice(-8))}</small></li>`).join("");
+  $("krHist").hidden = false;
+}
+
+// --- Slett kontoen ---
+$("delAcct").onclick = async () => {
+  const b = $("delAcct");
+  if (!b.dataset.c) { b.dataset.c = 1; b.textContent = "Ja, slett alt for godt"; $("delSt").textContent = "Trykk en gang til for å bekrefte. Dette kan ikke angres."; return; }
+  b.disabled = true; $("delSt").textContent = "Sletter …";
+  try {
+    const r = await fetch("api/konto", { method: "DELETE", headers: authHeaders() });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error);
+    await sb.auth.signOut().catch(() => {});
+    $("delSt").textContent = "Kontoen er slettet.";
+    st("Kontoen og alle dataene dine er slettet.");
+  } catch (err) { b.disabled = false; delete b.dataset.c; b.textContent = "Slett kontoen min"; $("delSt").textContent = err.message || "Fikk ikke slettet kontoen."; }
+};
 $("krPk").onclick = async (e) => {
   const b = e.target.closest("[data-kr]"); if (!b) return;
   b.disabled = true; $("krSt").textContent = "Åpner Vipps …";
