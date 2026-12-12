@@ -48,9 +48,9 @@ Finn ALLE eiendeler i bildet som er verdt å registrere: møbler, elektronikk, h
 Ta ikke med vegger, gulv, vinduer, dører, fastmonterte ting, mat eller ting med svært lav verdi (kabler, papir, småting under 100 kr), med mindre det er det eneste i bildet.
 Like ting som står sammen (f.eks. fire like stoler) blir én oppføring med antall. Maks ${MAX_ITEMS} oppføringer, viktigst og mest verdifullt først.
 For hver gjenstand:
-- navn: kort norsk navn uten antall
+- navn: det mest presise produktnavnet du kan gi, uten antall. Kjenner du igjen merke eller modell (også ut fra formen og designet alene, f.eks. et kjent ladeetui, en telefon eller en designerstol), bruk det i navnet, f.eks. «Apple AirPods Pro (2. generasjon)» eller «iPhone 15 Pro». Bruk et generelt norsk navn bare når du ikke kjenner igjen produktet.
 - antall: hvor mange like det er
-- merke og modell hvis du kan se eller med rimelig sikkerhet kjenne dem igjen, ellers null
+- merke og modell hvis du kan se eller med rimelig sikkerhet kjenne dem igjen på logo, form eller design, ellers null
 - verdi_nok: anslått bruktverdi i norske kroner per stykk i dag
 - beskrivelse: én setning på norsk med kjennetegn som farge, materiale og størrelse
 - sikkerhet: tall mellom 0 og 1 for hvor sikker identifiseringen er
