@@ -70,6 +70,7 @@ li.it img,li.it .ph{width:72px;height:72px;object-fit:cover;border-radius:8px;ba
 .nm{font-weight:600}.meta{font-size:13px;color:var(--mut)}
 .val{font:400 18px "Libre Caslon Text",serif;text-align:end}
 .val button{display:block;margin:6px 0 0 auto;min-height:36px;font-size:13px;padding:0 10px}
+.val button.on{background:var(--acc);border-color:var(--acc);color:#fff}
 .empty{color:var(--mut);padding:30px 0;text-align:center}
 .bar{height:8px;border-radius:4px;background:var(--rule);overflow:hidden;margin-top:3px}.bar i{display:block;height:100%;background:var(--acc2)}
 .cats{display:grid;gap:8px;margin:0 0 18px}.cats div{font-size:13px}
@@ -117,6 +118,7 @@ li.it img,li.it .ph{width:72px;height:72px;object-fit:cover;border-radius:8px;ba
 <div class="tools"><input id="q" type="search" placeholder="Søk" aria-label="Søk"><select id="fc" aria-label="Filtrer kategori"><option value="">Alle kategorier</option></select><button id="csv">Last ned CSV</button></div>
 <p class="note" id="where"></p>
 <ul id="list"></ul>
+<div id="lendSec" hidden><h2 style="margin-top:28px">Kan lånes av andre</h2><p class="meta">Ting andre i husstanden har merket «til utlån».</p><ul id="lend"></ul></div>
 </section>
 </main>
 <script src="vendor/supabase.js"></script>
