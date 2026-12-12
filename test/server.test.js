@@ -186,3 +186,23 @@ test("push: varsel går til den andre parten med riktig tekst", async () => {
   assert.ok(calls.every(([, a]) => a === "Bearer tok"));
   await assert.rejects(notify("tok", "x'; drop"), (e) => e.status === 400);
 });
+
+test("fart: uten tenking og lav effort på Haiku, ikke disabled på modeller som avviser det", () => {
+  const img = { image: PNG, mediaType: "image/png" };
+  const h = requestParams(img, "claude-haiku-5-5");
+  assert.deepEqual(h.thinking, { type: "disabled" });
+  assert.equal(h.output_config.effort, "low");
+  assert.equal(requestParams(img, "claude-opus-5-5").thinking, undefined);
+  assert.deepEqual(estimateParams({ navn: "x" }, "claude-haiku-5-5").thinking, { type: "disabled" });
+});
+
+test("én ting: egen instruks, bare én oppføring og ingen ramme", async () => {
+  const p = requestParams({ image: PNG, mediaType: "image/png", mode: "en" }, "claude-haiku-5-5");
+  assert.match(p.messages[0].content[1].text, /nøyaktig én oppføring/);
+  const two = '{"gjenstander":[{"navn":"a","sikkerhet":0.9,"verdi_nok":1,"boks":{"x1":0,"y1":0,"x2":0,"y2":0}},{"navn":"b","sikkerhet":0.5,"verdi_nok":1}]}';
+  const fake = { beta: { messages: { create: async () => ({ stop_reason: "end_turn", content: [{ type: "text", text: two }] }) } } };
+  const r = await identify({ image: PNG, mediaType: "image/png", width: 10, height: 10, mode: "en" }, fake);
+  assert.equal(r.gjenstander.length, 1);
+  assert.equal(r.gjenstander[0].boks, null);
+  assert.throws(() => validateImage({ image: PNG, mediaType: "image/png", mode: "alle" }), InputError);
+});
