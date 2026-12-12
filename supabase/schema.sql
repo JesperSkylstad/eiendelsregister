@@ -24,3 +24,6 @@ create policy "egne eiendeler" on public.items
   for all to authenticated
   using (user_id = auth.uid())
   with check (user_id = auth.uid());
+
+-- Gi innloggede brukere tilgang til tabellen (radtilgangen over begrenser til egne rader)
+grant select, insert, update, delete on public.items to authenticated;
