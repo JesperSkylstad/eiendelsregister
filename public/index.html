@@ -33,6 +33,23 @@ button:disabled{opacity:.5;cursor:default}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,.drop:focus-visible{outline:3px solid var(--acc2);outline-offset:2px}
 .row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
 .acct{margin:12px 0;padding:14px;border-radius:12px;background:var(--card)}.acct p{margin:0}.login{grid-template-columns:minmax(0,1fr) minmax(0,1fr);margin-top:10px}.login .row{grid-column:1/-1}@media(max-width:600px){.login{grid-template-columns:minmax(0,1fr)}}
+.fhead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:22px}
+.fhead h3{margin:0;font:600 18px Inter,sans-serif}
+.roomall{margin:10px 0 4px}
+#cands{margin-top:8px}
+.cand{display:grid;grid-template-columns:28px 64px minmax(0,1fr);gap:10px;align-items:start;padding:10px 0;border-bottom:1px solid var(--rule)}
+.cand.off{opacity:.5}
+.cand input[type=checkbox]{width:24px;height:24px;margin-top:20px;accent-color:var(--acc)}
+.cand img,.cand .ph{width:64px;height:64px;object-fit:cover;border-radius:8px;background:var(--card)}
+.cand .fl{display:grid;gap:6px;grid-template-columns:minmax(0,1fr) 110px}
+.cand .fl input,.cand .fl select{padding:8px 10px}
+.cand .fl .nm2{grid-column:1/-1;font-weight:600}
+.cand details{grid-column:1/-1;font-size:14px}
+.cand details summary{cursor:pointer;color:var(--mut);min-height:32px;display:flex;align-items:center}
+.cand details .fl{margin-top:6px}
+.cand .why{font-size:12px;color:var(--mut)}
+.savebar{position:sticky;bottom:0;display:flex;gap:10px;padding:12px 0;background:var(--bg);border-top:1px solid var(--rule)}
+.savebar .p{flex:1}
 .pw{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin-top:14px}.pw label{flex:1 1 200px}
 form{display:grid;gap:12px;margin-top:20px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 form .f{grid-column:1/-1}
@@ -66,27 +83,23 @@ li.it img,li.it .ph{width:72px;height:72px;object-fit:cover;border-radius:8px;ba
 </div></header>
 <main class="w">
 <section>
-<h2>Ny eiendel</h2>
-<div class="drop" id="drop" tabindex="0" role="button" aria-label="Velg eller ta bilde">
+<h2>Legg til eiendeler</h2>
+<div class="drop" id="drop" tabindex="0" role="button" aria-label="Ta eller velg bilder">
 <div id="dropIn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h3l2-3h8l2 3h3v11H3z"/><circle cx="12" cy="13" r="4"/></svg>
-<p><strong>Trykk for å ta bilde</strong><br><span class="note">eller dra et bilde hit</span></p></div>
+<p><strong>Ta bilde av et rom eller en hylle</strong><br><span class="note">Alt som gjenkjennes dukker opp under. Du kan velge flere bilder, eller dra dem hit.</span></p></div>
 </div>
-<input type="file" id="file" accept="image/*" capture="environment" hidden>
-<div class="row"><button class="p" id="go" disabled>Gjenkjenn med KI</button><button id="reset">Nullstill</button></div>
+<input type="file" id="file" accept="image/*" multiple hidden>
+<input type="file" id="camfile" accept="image/*" capture="environment" hidden>
+<div class="row"><button id="cam" class="p">Ta bilde</button><button id="manual">Legg til manuelt</button></div>
 <div class="status" id="st" aria-live="polite"></div>
 <form id="pw" class="pw" hidden><label class="f">Passord for gjenkjenning<input id="pw_in" type="password" autocomplete="current-password"></label><button class="p" type="submit">Lagre passord</button></form>
-<form id="fm" hidden>
-<label class="f">Navn<input id="f_name" required></label>
-<label>Kategori<select id="f_cat"></select></label>
-<label>Merke / modell<input id="f_brand"></label>
-<label>Anslått verdi (kr)<input id="f_value" type="number" min="0" step="1" inputmode="numeric"></label>
-<label>Tilstand<select id="f_cond"><option>Ny</option><option>Som ny</option><option>Pent brukt</option><option>Brukt</option><option>Slitt</option></select></label>
-<label>Rom / plassering<input id="f_room" placeholder="f.eks. stue"></label>
-<label>Kjøpsår<input id="f_year" type="number" min="1900" max="2100" inputmode="numeric"></label>
-<label class="f">Beskrivelse<textarea id="f_desc"></textarea></label>
-<div class="f row" style="margin:0"><button class="p" type="submit">Lagre i listen</button></div>
-<p class="note f" id="conf"></p>
-</form>
+<div id="found" hidden>
+<div class="fhead"><h3 id="fcount"></h3><button id="selAll" type="button">Velg alle</button></div>
+<label class="roomall">Rom for alle valgte<input id="roomAll" placeholder="f.eks. stue" list="rooms"></label>
+<datalist id="rooms"></datalist>
+<ul id="cands"></ul>
+<div class="savebar"><button class="p" id="saveSel" type="button">Lagre valgte</button><button id="discard" type="button">Forkast</button></div>
+</div>
 </section>
 <section>
 <h2>Mine eiendeler</h2>

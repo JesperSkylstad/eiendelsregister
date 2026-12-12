@@ -28,7 +28,8 @@ Innlogging og synk mellom enheter: [docs/SUPABASE.md](docs/SUPABASE.md). Databas
 ## API
 
 `POST /api/identify` med `{ "image": "<base64>", "mediaType": "image/jpeg" }` (maks 5 MB) og header `x-app-password` når `APP_PASSWORD` er satt.
-Svar: `{ navn, kategori, merke, modell, tilstand, verdi_nok, beskrivelse, sikkerhet }`.
+Valgfritt `width` og `height` (piksler) gir riktige rammer.
+Svar: `{ gjenstander: [{ navn, antall, kategori, merke, modell, tilstand, verdi_nok, beskrivelse, sikkerhet, boks: { x1, y1, x2, y2 } | null }] }`. Ett bilde kan gi mange gjenstander.
 
 ## Videre
 

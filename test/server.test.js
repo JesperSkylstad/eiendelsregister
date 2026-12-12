@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp, supabaseVerifier } from "../server.js";
-import { identify, validateImage, InputError, requestParams } from "../identify.js";
+import { identify, validateImage, InputError, requestParams, normalize } from "../identify.js";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
@@ -19,16 +19,38 @@ test("validateImage avviser feil input", () => {
   assert.doesNotThrow(() => validateImage({ image: PNG, mediaType: "image/png" }));
 });
 
-test("identify sender bilde og leser JSON-svar", async () => {
+test("identify sender bilde og leser liste med gjenstander", async () => {
   let sent;
-  const fake = { beta: { messages: { create: async (p) => { sent = p; return { stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ navn: "Kaffetrakter", kategori: "Kjøkkenutstyr", merke: "Moccamaster", modell: null, tilstand: "Brukt", verdi_nok: 800.4, beskrivelse: "Sort.", sikkerhet: 1.3 }) }] }; } } } };
-  const r = await identify({ image: PNG, mediaType: "image/png" }, fake);
+  const svar = { gjenstander: [
+    { navn: "Kaffetrakter", antall: 1, kategori: "Kjøkkenutstyr", merke: "Moccamaster", modell: null, tilstand: "Brukt", verdi_nok: 800.4, beskrivelse: "Sort.", sikkerhet: 1.3, boks: { x1: 10, y1: 20, x2: 110, y2: 220 } },
+    { navn: "Stol", antall: 4, kategori: "Møbler", merke: null, modell: null, tilstand: "Pent brukt", verdi_nok: 300, beskrivelse: "Eik.", sikkerhet: 0.8, boks: { x1: 900, y1: 700, x2: 50, y2: 5000 } },
+  ] };
+  const fake = { beta: { messages: { create: async (p) => { sent = p; return { stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(svar) }] }; } } } };
+  const r = await identify({ image: PNG, mediaType: "image/png", width: 1000, height: 800 }, fake);
   assert.equal(sent.messages[0].content[0].source.data, PNG);
+  assert.match(sent.messages[0].content[1].text, /1000 x 800 piksler/);
   assert.equal(sent.model, "claude-haiku-5-5");
   assert.equal(sent.fallbacks, undefined);
-  assert.equal(r.navn, "Kaffetrakter");
-  assert.equal(r.verdi_nok, 800);
-  assert.equal(r.sikkerhet, 1);
+  assert.equal(r.gjenstander.length, 2);
+  assert.equal(r.gjenstander[0].verdi_nok, 800);
+  assert.equal(r.gjenstander[0].sikkerhet, 1);
+  assert.deepEqual(r.gjenstander[0].boks, { x1: 10, y1: 20, x2: 110, y2: 220 });
+  assert.equal(r.gjenstander[1].antall, 4);
+  assert.deepEqual(r.gjenstander[1].boks, { x1: 50, y1: 700, x2: 900, y2: 800 }, "rammen sorteres og klemmes til bildet");
+});
+
+test("normalize retter ugyldige verdier og fjerner små rammer", () => {
+  const [g] = normalize({ gjenstander: [{ navn: "x", antall: 0, kategori: "Tull", tilstand: "Rart", verdi_nok: -5, sikkerhet: "?", boks: { x1: 5, y1: 5, x2: 6, y2: 6 } }] }, { width: 100, height: 100 });
+  assert.equal(g.antall, 1); assert.equal(g.kategori, "Annet"); assert.equal(g.tilstand, "Brukt");
+  assert.equal(g.verdi_nok, 0); assert.equal(g.sikkerhet, 0); assert.equal(g.boks, null);
+  assert.deepEqual(normalize({}), []);
+  assert.equal(normalize({ gjenstander: Array(50).fill({ navn: "a" }) }).length, 30);
+});
+
+test("validateImage avviser ugyldig bildestørrelse", () => {
+  assert.throws(() => validateImage({ image: PNG, mediaType: "image/png", width: -1, height: 10 }), InputError);
+  assert.throws(() => validateImage({ image: PNG, mediaType: "image/png", width: 1.5, height: 10 }), InputError);
+  assert.doesNotThrow(() => validateImage({ image: PNG, mediaType: "image/png", width: 1092, height: 819 }));
 });
 
 test("identify gir 422 ved avslag", async () => {
@@ -37,11 +59,11 @@ test("identify gir 422 ved avslag", async () => {
 });
 
 test("API: 400 ved ugyldig bilde, 200 ved suksess", async () => {
-  await withServer({ password: "", verifyToken: null, identifyFn: (b) => identify(b, { beta: { messages: { create: async () => ({ stop_reason: "end_turn", content: [{ type: "text", text: '{"navn":"x","sikkerhet":0.5,"verdi_nok":1}' }] }) } } }) }, async (url) => {
+  await withServer({ password: "", verifyToken: null, identifyFn: (b) => identify(b, { beta: { messages: { create: async () => ({ stop_reason: "end_turn", content: [{ type: "text", text: '{"gjenstander":[{"navn":"x","sikkerhet":0.5,"verdi_nok":1}]}' }] }) } } }) }, async (url) => {
     assert.equal((await post(url, { image: "", mediaType: "image/png" })).status, 400);
     const ok = await post(url, { image: PNG, mediaType: "image/png" });
     assert.equal(ok.status, 200);
-    assert.equal((await ok.json()).navn, "x");
+    assert.equal((await ok.json()).gjenstander[0].navn, "x");
     assert.equal((await fetch(url + "/api/health")).status, 200);
     assert.equal((await fetch(url + "/")).status, 200);
   });
