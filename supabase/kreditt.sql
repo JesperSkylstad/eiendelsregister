@@ -26,13 +26,13 @@ drop policy if exists "egne kjop" on public.kjop;
 create policy "egne kjop" on public.kjop for select to authenticated using (user_id = auth.uid());
 
 -- Saldo for innlogget bruker. Oppretter startpakken første gang.
-create or replace function public.min_kreditt(startpakke integer default 50) returns integer
+create or replace function public.min_kreditt(startpakke integer default 1000) returns integer
   language plpgsql security definer set search_path = ''
   as $$
   declare n integer;
   begin
     if auth.uid() is null then raise exception 'ikke innlogget'; end if;
-    insert into public.kreditt (user_id, bilder) values (auth.uid(), least(greatest(startpakke, 0), 200)) on conflict (user_id) do nothing;
+    insert into public.kreditt (user_id, bilder) values (auth.uid(), least(greatest(startpakke, 0), 1000)) on conflict (user_id) do nothing;
     select bilder into n from public.kreditt where user_id = auth.uid();
     return n;
   end $$;
