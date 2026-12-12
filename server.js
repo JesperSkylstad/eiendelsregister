@@ -101,9 +101,8 @@ export function createApp({
     if (!r.ok) throw new Error(`Supabase ${path} ${r.status}`);
     return r.status === 204 ? null : r.json().catch(() => null);
   };
-  // Kan kjøpe: innlogget med kreditt på. Gratisbrukere (ALLOWED_EMAILS) kan også kjøpe, f.eks. for å teste, men trekkes aldri.
-  const canBuy = (req) => kreditt && sbBase && req.token && req.user?.id;
-  const paying = (req) => canBuy(req) && !req.user.free;
+  // Med kreditt på betaler alle innloggede likt: saldo, trekk per bilde og påfylling.
+  const paying = (req) => kreditt && sbBase && req.token && req.user?.id;
   const app = express();
   app.set("trust proxy", 1);
   app.use(express.json({ limit: "8mb" }));
@@ -137,14 +136,14 @@ export function createApp({
   // Saldo og pakker.
   app.get("/api/kreditt", access, async (req, res) => {
     try {
-      if (!canBuy(req)) return res.json({ aktiv: false, gratis: true });
-      res.json({ aktiv: true, gratis: !paying(req), bilder: await sbUser(req.token, "/rest/v1/rpc/min_kreditt", { startpakke }), pakker, vipps: !!(vipps && serviceKey) });
+      if (!paying(req)) return res.json({ aktiv: false, gratis: true });
+      res.json({ aktiv: true, gratis: false, bilder: await sbUser(req.token, "/rest/v1/rpc/min_kreditt", { startpakke }), pakker, vipps: !!(vipps && serviceKey) });
     } catch (err) { console.error(err); res.status(502).json({ error: "Fikk ikke hentet saldo." }); }
   });
 
   // Start et Vipps-kjøp. Brukeren sendes til Vipps og tilbake til appen.
   app.post("/api/vipps/start", access, rateLimit(20), async (req, res) => {
-    if (!canBuy(req) || !vipps || !serviceKey) return res.status(400).json({ error: "Påfylling er ikke slått på." });
+    if (!paying(req) || !vipps || !serviceKey) return res.status(400).json({ error: "Påfylling er ikke slått på." });
     const pk = pakker.find((p) => p.kr === Number(req.body?.kr));
     if (!pk) return res.status(400).json({ error: "Ukjent pakke." });
     try {

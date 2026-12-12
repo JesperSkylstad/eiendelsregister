@@ -631,10 +631,9 @@ async function updateAccount() {
 }
 
 // --- Bildekreditt og påfylling med Vipps ---
-let krGratis = false;
 function showCredits(n) {
   $("krN").textContent = new Intl.NumberFormat("nb-NO").format(n);
-  $("krHint").hidden = krGratis;
+  $("krHint").hidden = false;
   $("krHint").textContent = n > 0 ? `Du har ${new Intl.NumberFormat("nb-NO").format(n)} bilder igjen.` : "Du er tom for bilder. Fyll på under «Meg».";
 }
 async function loadCredits() {
@@ -644,9 +643,7 @@ async function loadCredits() {
     const r = await fetch("api/kreditt", { headers: authHeaders() });
     const d = await r.json();
     if (!r.ok || !d.aktiv) return;
-    krGratis = !!d.gratis;
     $("krBox").hidden = false; showCredits(d.bilder);
-    $("krGr").hidden = !krGratis;
     $("krPk").innerHTML = d.vipps ? d.pakker.map((p) => `<button data-kr="${p.kr}">Betal ${p.kr} kr med Vipps<small>${new Intl.NumberFormat("nb-NO").format(p.bilder)} bilder</small></button>`).join("") : "";
     $("krSt").textContent = d.vipps ? "" : "Påfylling er ikke slått på ennå.";
   } catch {}

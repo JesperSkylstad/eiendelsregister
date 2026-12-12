@@ -212,7 +212,7 @@ test("kreditt: pakkene dekker bare kostnad og gebyr", async () => {
   assert.deepEqual(packages(), [{ kr: 20, bilder: 1840 }, { kr: 50, bilder: 4750 }, { kr: 100, bilder: 9601 }]);
 });
 
-test("kreditt: tom saldo gir 402, vellykket bilde trekker ett, eiere er gratis", async () => {
+test("kreditt: tom saldo gir 402, vellykket bilde trekker ett, alle trekkes likt", async () => {
   let saldo = 1; const rpc = [];
   const fetchFn = async (u) => {
     rpc.push(u.split("/rpc/")[1]);
@@ -225,10 +225,10 @@ test("kreditt: tom saldo gir 402, vellykket bilde trekker ett, eiere er gratis",
     const call = (tok) => fetch(url + "/api/identify", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${tok}` }, body: "{}" });
     const a = await call("bruker"); assert.equal(a.status, 200); assert.equal((await a.json()).bilderIgjen, 0);
     const b = await call("bruker"); assert.equal(b.status, 402);
-    const c = await call("eier"); assert.equal(c.status, 200);
-    assert.deepEqual(rpc, ["min_kreditt", "bruk_bilde", "min_kreditt"]);
+    const c = await call("eier"); assert.equal(c.status, 402);
+    assert.deepEqual(rpc, ["min_kreditt", "bruk_bilde", "min_kreditt", "min_kreditt"]);
     const k = await (await fetch(url + "/api/kreditt", { headers: { authorization: "Bearer eier" } })).json();
-    assert.equal(k.gratis, true); assert.equal(k.aktiv, true); assert.equal(k.bilder, 0);
+    assert.equal(k.gratis, false); assert.equal(k.aktiv, true); assert.equal(k.bilder, 0);
   });
 });
 
