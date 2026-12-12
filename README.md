@@ -5,7 +5,7 @@ App for å kartlegge eiendeler: ta bilde av en ting, la Claude gjenkjenne den, o
 ## Slik er den bygget
 
 - **`public/`**: installerbar nettapp (PWA). Kamera via filvelgeren på mobil, lagring i IndexedDB på enheten, CSV-eksport, fungerer offline (unntatt gjenkjenning).
-- **`server.js` + `identify.js`**: liten Node/Express-server som serverer appen og har ett endepunkt, `POST /api/identify`. Den sender bildet til Claude (`claude-opus-5-5`) og får tilbake strukturert JSON (navn, kategori, merke, modell, tilstand, verdi i kr, beskrivelse, sikkerhet). API-nøkkelen ligger bare på serveren.
+- **`server.js` + `identify.js`**: liten Node/Express-server som serverer appen og har ett endepunkt, `POST /api/identify`. Den sender bildet til Claude (standard `claude-haiku-5-5`, kan byttes med `CLAUDE_MODEL`) og får tilbake strukturert JSON (navn, kategori, merke, modell, tilstand, verdi i kr, beskrivelse, sikkerhet). API-nøkkelen ligger bare på serveren, og `APP_PASSWORD` hindrer andre i å bruke den.
 - **`prototype/`**: første versjon laget som Claude-artifact, beholdt som referanse.
 
 ## Kjøre lokalt
@@ -19,11 +19,13 @@ npm start               # http://localhost:3000
 npm test
 ```
 
-For å teste på mobilen må appen ligge bak HTTPS (krav for PWA og service worker). Lokalt kan du bruke en tunnel, eller deploye serveren til en vertstjeneste.
+## Legge den på nett
+
+Se [docs/HOSTING.md](docs/HOSTING.md) for steg-for-steg-oppskrift med Render (gratis). `render.yaml` har oppsettet.
 
 ## API
 
-`POST /api/identify` med `{ "image": "<base64>", "mediaType": "image/jpeg" }` (maks 5 MB).
+`POST /api/identify` med `{ "image": "<base64>", "mediaType": "image/jpeg" }` (maks 5 MB) og header `x-app-password` når `APP_PASSWORD` er satt.
 Svar: `{ navn, kategori, merke, modell, tilstand, verdi_nok, beskrivelse, sikkerhet }`.
 
 ## Videre

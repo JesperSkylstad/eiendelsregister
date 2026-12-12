@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "../server.js";
-import { identify, validateImage, InputError } from "../identify.js";
+import { identify, validateImage, InputError, requestParams } from "../identify.js";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
@@ -10,7 +10,7 @@ async function withServer(opts, fn) {
   await new Promise((r) => server.once("listening", r));
   try { await fn(`http://127.0.0.1:${server.address().port}`); } finally { server.close(); }
 }
-const post = (url, body) => fetch(url + "/api/identify", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const post = (url, body, pw) => fetch(url + "/api/identify", { method: "POST", headers: { "content-type": "application/json", ...(pw != null && { "x-app-password": encodeURIComponent(pw) }) }, body: JSON.stringify(body) });
 
 test("validateImage avviser feil input", () => {
   assert.throws(() => validateImage({ image: "", mediaType: "image/png" }), InputError);
@@ -24,7 +24,8 @@ test("identify sender bilde og leser JSON-svar", async () => {
   const fake = { beta: { messages: { create: async (p) => { sent = p; return { stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ navn: "Kaffetrakter", kategori: "Kjøkkenutstyr", merke: "Moccamaster", modell: null, tilstand: "Brukt", verdi_nok: 800.4, beskrivelse: "Sort.", sikkerhet: 1.3 }) }] }; } } } };
   const r = await identify({ image: PNG, mediaType: "image/png" }, fake);
   assert.equal(sent.messages[0].content[0].source.data, PNG);
-  assert.equal(sent.model, "claude-opus-5-5");
+  assert.equal(sent.model, "claude-haiku-5-5");
+  assert.equal(sent.fallbacks, undefined);
   assert.equal(r.navn, "Kaffetrakter");
   assert.equal(r.verdi_nok, 800);
   assert.equal(r.sikkerhet, 1);
@@ -36,12 +37,38 @@ test("identify gir 422 ved avslag", async () => {
 });
 
 test("API: 400 ved ugyldig bilde, 200 ved suksess", async () => {
-  await withServer({ identifyFn: (b) => identify(b, { beta: { messages: { create: async () => ({ stop_reason: "end_turn", content: [{ type: "text", text: '{"navn":"x","sikkerhet":0.5,"verdi_nok":1}' }] }) } } }) }, async (url) => {
+  await withServer({ password: "", identifyFn: (b) => identify(b, { beta: { messages: { create: async () => ({ stop_reason: "end_turn", content: [{ type: "text", text: '{"navn":"x","sikkerhet":0.5,"verdi_nok":1}' }] }) } } }) }, async (url) => {
     assert.equal((await post(url, { image: "", mediaType: "image/png" })).status, 400);
     const ok = await post(url, { image: PNG, mediaType: "image/png" });
     assert.equal(ok.status, 200);
     assert.equal((await ok.json()).navn, "x");
     assert.equal((await fetch(url + "/api/health")).status, 200);
     assert.equal((await fetch(url + "/")).status, 200);
+  });
+});
+
+test("modellvalg: fallback bare for modeller som støtter det", () => {
+  const input = { image: PNG, mediaType: "image/png" };
+  assert.equal(requestParams(input, "claude-haiku-5-5").fallbacks, undefined);
+  const opus = requestParams(input, "claude-opus-5-5");
+  assert.equal(opus.fallbacks, "default");
+  assert.deepEqual(opus.betas, ["server-side-fallback-2026-07-01"]);
+});
+
+test("API: passord kreves når APP_PASSWORD er satt", async () => {
+  await withServer({ password: "hemmelig æøå", identifyFn: async () => ({ navn: "ok" }) }, async (url) => {
+    assert.equal((await post(url, { image: PNG, mediaType: "image/png" })).status, 401);
+    assert.equal((await post(url, { image: PNG, mediaType: "image/png" }, "feil")).status, 401);
+    assert.equal((await post(url, { image: PNG, mediaType: "image/png" }, "hemmelig æøå")).status, 200);
+    assert.equal((await (await fetch(url + "/api/health")).json()).passwordRequired, true);
+  });
+});
+
+test("API: grense per time", async () => {
+  await withServer({ password: "", maxPerHour: 2, identifyFn: async () => ({ navn: "ok" }) }, async (url) => {
+    const body = { image: PNG, mediaType: "image/png" };
+    assert.equal((await post(url, body)).status, 200);
+    assert.equal((await post(url, body)).status, 200);
+    assert.equal((await post(url, body)).status, 429);
   });
 });

@@ -31,6 +31,7 @@ button.p{background:var(--acc);border-color:var(--acc);color:#fff}
 button:disabled{opacity:.5;cursor:default}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,.drop:focus-visible{outline:3px solid var(--acc2);outline-offset:2px}
 .row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.pw{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin-top:14px}.pw label{flex:1 1 200px}
 form{display:grid;gap:12px;margin-top:20px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 form .f{grid-column:1/-1}
 label{display:grid;gap:4px;font-size:13px;color:var(--mut)}
@@ -71,6 +72,7 @@ li.it img,li.it .ph{width:72px;height:72px;object-fit:cover;border-radius:8px;ba
 <input type="file" id="file" accept="image/*" capture="environment" hidden>
 <div class="row"><button class="p" id="go" disabled>Gjenkjenn med KI</button><button id="reset">Nullstill</button></div>
 <div class="status" id="st" aria-live="polite"></div>
+<form id="pw" class="pw" hidden><label class="f">Passord for gjenkjenning<input id="pw_in" type="password" autocomplete="current-password"></label><button class="p" type="submit">Lagre passord</button></form>
 <form id="fm" hidden>
 <label class="f">Navn<input id="f_name" required></label>
 <label>Kategori<select id="f_cat"></select></label>

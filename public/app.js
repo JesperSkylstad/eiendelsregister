@@ -34,6 +34,14 @@ const store = (() => {
 })();
 
 let img = null, thumb = null, items = [];
+const PW_KEY = "eiendeler-passord";
+const getPw = () => { try { return localStorage.getItem(PW_KEY) || ""; } catch { return ""; } };
+$("pw").onsubmit = (e) => {
+  e.preventDefault();
+  try { localStorage.setItem(PW_KEY, $("pw_in").value); } catch {}
+  $("pw").hidden = true; $("pw_in").value = "";
+  st(img ? "Passord lagret. Trykk «Gjenkjenn med KI» igjen." : "Passord lagret.");
+};
 const st = (t, e) => { $("st").textContent = t; $("st").className = "status" + (e ? " err" : ""); };
 
 function scale(file, max, q) {
@@ -97,10 +105,11 @@ $("go").onclick = async () => {
   try {
     const res = await fetch("api/identify", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "x-app-password": encodeURIComponent(getPw()) },
       body: JSON.stringify({ image: img.split(",")[1], mediaType: "image/jpeg" }),
     });
     const data = await res.json().catch(() => ({}));
+    if (res.status === 401) { $("pw").hidden = false; $("pw_in").focus(); st("Skriv inn passordet for appen først.", 1); return; }
     if (!res.ok) throw new Error(data.error || "Gjenkjenningen feilet.");
     showForm(data); st("Forslag klart. Sjekk feltene og lagre.");
   } catch (e) {

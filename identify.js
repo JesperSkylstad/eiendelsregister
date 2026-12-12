@@ -49,13 +49,15 @@ function getClient() {
   return client;
 }
 
-export async function identify({ image, mediaType }, anthropic = getClient()) {
-  validateImage({ image, mediaType });
-  const response = await anthropic.beta.messages.create({
-    model: "claude-opus-5-5",
+// Haiku er billigst (noen få øre per bilde). Sett CLAUDE_MODEL=claude-opus-5-5 for best kvalitet.
+export const DEFAULT_MODEL = "claude-haiku-5-5";
+// Server-side fallback ved avslag finnes for disse, ikke for Haiku.
+const FALLBACK_MODELS = ["claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-fable-5-1"];
+
+export function requestParams({ image, mediaType }, model = process.env.CLAUDE_MODEL || DEFAULT_MODEL) {
+  const params = {
+    model,
     max_tokens: 16000,
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
     output_config: {
       effort: "medium",
       format: { type: "json_schema", schema: SCHEMA },
@@ -67,7 +69,17 @@ export async function identify({ image, mediaType }, anthropic = getClient()) {
         { type: "text", text: PROMPT },
       ],
     }],
-  });
+  };
+  if (FALLBACK_MODELS.includes(model)) {
+    params.betas = ["server-side-fallback-2026-07-01"];
+    params.fallbacks = "default";
+  }
+  return params;
+}
+
+export async function identify(input, anthropic = getClient()) {
+  validateImage(input);
+  const response = await anthropic.beta.messages.create(requestParams(input));
 
   if (response.stop_reason === "refusal") {
     const err = new Error("Modellen avslo forespørselen.");
