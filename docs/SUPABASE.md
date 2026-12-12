@@ -53,3 +53,9 @@ Når innlogging er på, trenger du ikke lenger APP_PASSWORD. Du kan la det stå,
 
 Kjør også `supabase/laan.sql` i SQL Editor (etter `schema.sql`). Den lager tabellen for låneforespørsler.
 Husk å legge inn e-postene til husstanden i tabellen `husstand` (se nederst i `schema.sql`).
+
+## Push-varsler
+
+Varsler om låneforespørsler bruker Web Push. Serveren lager nøklene selv ut fra `APP_PASSWORD`
+(eller fra `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY` hvis de er satt). Endres `APP_PASSWORD`, må hver enhet slå på varsler igjen.
+På iPhone virker varsler bare når appen er lagt til på Hjem-skjermen (iOS 16.4 eller nyere).

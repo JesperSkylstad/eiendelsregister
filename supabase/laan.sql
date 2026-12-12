@@ -44,3 +44,33 @@ create policy "eier svarer" on public.laan for update to authenticated
 drop policy if exists "trekk forespørsel" on public.laan;
 create policy "trekk forespørsel" on public.laan for delete to authenticated
   using (laaner_id = auth.uid() and status = 'ventende');
+
+-- Når låneren trenger tingen til (valgfritt).
+alter table public.laan add column if not exists til_dato date;
+
+-- Push-varsler: én rad per enhet som har slått på varsler.
+create table if not exists public.push_subs (
+  endpoint text primary key,
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  p256dh text not null,
+  auth text not null,
+  opprettet timestamptz not null default now()
+);
+alter table public.push_subs enable row level security;
+grant select, insert, update, delete on public.push_subs to authenticated;
+drop policy if exists "egne varsler" on public.push_subs;
+create policy "egne varsler" on public.push_subs for all to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- Gir serveren enhetene til den andre parten i et lån, men bare hvis den som spør er part i lånet.
+create or replace function public.push_targets(p_laan uuid)
+  returns table (endpoint text, p256dh text, auth text)
+  language sql stable security definer set search_path = ''
+  as $$
+    select s.endpoint, s.p256dh, s.auth
+    from public.laan l join public.push_subs s
+      on s.user_id = case when auth.uid() = l.laaner_id then l.eier_id when auth.uid() = l.eier_id then l.laaner_id end
+    where l.id = p_laan
+  $$;
+revoke execute on function public.push_targets(uuid) from public;
+grant execute on function public.push_targets(uuid) to authenticated;

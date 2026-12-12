@@ -3,6 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { fileURLToPath } from "node:url";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { identify, estimate, InputError } from "./identify.js";
+import { vapidKeys, createNotifier } from "./push.js";
 
 const digest = (s) => createHash("sha256").update(String(s)).digest();
 
@@ -67,6 +68,8 @@ export function createApp({
   maxPerHour = Number(process.env.MAX_PER_HOUR) || 60,
   supabase = { url: process.env.SUPABASE_URL, key: process.env.SUPABASE_KEY, allowedEmails: (process.env.ALLOWED_EMAILS || "").split(",") },
   verifyToken = supabaseVerifier(supabase),
+  vapid = vapidKeys(),
+  notify = createNotifier({ ...supabase, vapid, subject: process.env.VAPID_SUBJECT }),
 } = {}) {
   const app = express();
   app.set("trust proxy", 1);
@@ -76,7 +79,7 @@ export function createApp({
 
   // Offentlige verdier appen trenger for å snakke med Supabase (nøkkelen er den publiserbare).
   app.get("/api/config", (_req, res) => res.json(
-    supabase.url && supabase.key ? { supabaseUrl: supabase.url, supabaseKey: supabase.key } : {},
+    supabase.url && supabase.key ? { supabaseUrl: supabase.url, supabaseKey: supabase.key, ...(notify && vapid && { vapidPublicKey: vapid.publicKey }) } : {},
   ));
 
   app.get("/api/health", (_req, res) => res.json({ ok: true, passwordRequired: Boolean(password), loginEnabled: Boolean(verifyToken) }));
@@ -89,6 +92,21 @@ export function createApp({
   // Ny prisvurdering når navnet endres. Egen grense, siden det er billige tekstkall.
   app.post("/api/estimate", access, rateLimit(maxPerHour * 3), async (req, res) => {
     try { res.json(await estimateFn(req.body ?? {})); } catch (err) { sendError(res, err); }
+  });
+
+  // Push-varsel til den andre parten etter en låneforespørsel eller et svar. Krever innlogging.
+  app.post("/api/notify", rateLimit(maxPerHour), async (req, res) => {
+    const auth = req.get("authorization") || "";
+    if (!notify || !verifyToken) return res.json({ sent: 0 });
+    const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+    try {
+      if (!token || !(await verifyToken(token))) return res.status(401).json({ error: "Du må logge inn først." });
+      res.json({ sent: await notify(token, req.body?.laan_id) });
+    } catch (err) {
+      if (err.status === 400) return res.status(400).json({ error: err.message });
+      console.error(err);
+      res.status(502).json({ error: "Varselet ble ikke sendt." });
+    }
   });
 
   app.use((err, _req, res, _next) => {
