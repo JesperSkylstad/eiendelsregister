@@ -7,7 +7,7 @@ import { vapidKeys, createNotifier } from "./push.js";
 
 const digest = (s) => createHash("sha256").update(String(s)).digest();
 
-// Sjekker en Supabase-innlogging mot Supabase sitt auth-API.
+// Sjekker en Supabase-innlogging mot Supabase sitt auth-API, og at brukeren står i ALLOWED_EMAILS eller i husstanden.
 export function supabaseVerifier({ url, key, allowedEmails = [] }, fetchFn = fetch) {
   if (!url || !key) return null;
   const allowed = allowedEmails.map((e) => e.trim().toLowerCase()).filter(Boolean);
@@ -15,7 +15,10 @@ export function supabaseVerifier({ url, key, allowedEmails = [] }, fetchFn = fet
     const r = await fetchFn(`${url.replace(/\/$/, "")}/auth/v1/user`, { headers: { apikey: key, authorization: `Bearer ${token}` } });
     if (!r.ok) return false;
     const user = await r.json();
-    return allowed.length === 0 || allowed.includes(String(user.email || "").toLowerCase());
+    if (allowed.length === 0 || allowed.includes(String(user.email || "").toLowerCase())) return true;
+    // Medlemmer som er invitert i appen (tabellen husstand) slipper også inn.
+    const h = await fetchFn(`${url.replace(/\/$/, "")}/rest/v1/rpc/i_husstand`, { method: "POST", headers: { apikey: key, authorization: `Bearer ${token}`, "content-type": "application/json" }, body: "{}" });
+    return h.ok && (await h.json()) === true;
   };
 }
 

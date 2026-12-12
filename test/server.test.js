@@ -123,9 +123,10 @@ test("API: config gir Supabase-verdier bare når de er satt", async () => {
 });
 
 test("supabaseVerifier sjekker e-post mot ALLOWED_EMAILS", async () => {
-  const fake = (email, ok = true) => async (u, opts) => {
-    assert.equal(u, "https://x.supabase.co/auth/v1/user");
+  const fake = (email, ok = true, member = false) => async (u, opts) => {
     assert.equal(opts.headers.authorization, "Bearer tok");
+    if (u.endsWith("/rpc/i_husstand")) return { ok: true, json: async () => member };
+    assert.equal(u, "https://x.supabase.co/auth/v1/user");
     return { ok, json: async () => ({ email }) };
   };
   const cfg = { url: "https://x.supabase.co/", key: "k", allowedEmails: ["Meg@Example.com", ""] };
@@ -133,6 +134,7 @@ test("supabaseVerifier sjekker e-post mot ALLOWED_EMAILS", async () => {
   assert.equal(await supabaseVerifier(cfg, fake("annen@example.com"))("tok"), false);
   assert.equal(await supabaseVerifier(cfg, fake("meg@example.com", false))("tok"), false);
   assert.equal(await supabaseVerifier({ ...cfg, allowedEmails: [] }, fake("hvem@som.helst"))("tok"), true);
+  assert.equal(await supabaseVerifier(cfg, fake("invitert@example.com", true, true))("tok"), true);
   assert.equal(supabaseVerifier({}), null);
 });
 
