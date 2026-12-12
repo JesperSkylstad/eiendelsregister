@@ -1,0 +1,21 @@
+# Oppsett for Render (gratis nivå). Render leser denne filen når du velger "Blueprint".
+services:
+  - type: web
+    name: eiendelsregister
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: CLAUDE_MODEL
+        value: claude-haiku-5-5
+      - key: MAX_PER_HOUR
+        value: "60"
+      # Disse to fyller du inn selv i Render når du oppretter tjenesten:
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: APP_PASSWORD
+        sync: false

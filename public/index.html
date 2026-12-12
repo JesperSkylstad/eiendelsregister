@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Eiendelsregister</title>
+<meta name="theme-color" content="#0b5d63">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:wght@400;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1416);--ink:light-dark(#14161a,#e8eeee);--mut:light-dark(#5b6168,#9aa7aa);--rule:light-dark(#dfe3e6,#24323a);--acc:#0b5d63;--acc2:light-dark(#0b5d63,#4fb3ba);--card:light-dark(#f4f7f7,#131e21)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Libre Caslon Text",Georgia,serif;font-weight:400;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,6vw,48px)}h2{font-size:26px}
+header{border-bottom:1px solid var(--rule);padding:28px 16px 20px}
+.w{max-width:1240px;margin:0 auto}
+header p{margin:8px 0 0;color:var(--mut);max-width:62ch}
+main{padding:24px 16px 60px;display:grid;gap:32px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){main{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}}
+.drop{border:2px dashed var(--rule);border-radius:14px;min-height:260px;display:grid;place-items:center;text-align:center;padding:20px;cursor:pointer;background:var(--card);position:relative;overflow:hidden}
+.drop.over{border-color:var(--acc2)}
+.drop img{max-width:100%;max-height:360px;border-radius:8px;display:block}
+.drop svg{width:64px;height:64px;color:var(--acc2)}
+button,.btn{font:600 15px Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer}
+button.p{background:var(--acc);border-color:var(--acc);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,.drop:focus-visible{outline:3px solid var(--acc2);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.pw{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin-top:14px}.pw label{flex:1 1 200px}
+form{display:grid;gap:12px;margin-top:20px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+form .f{grid-column:1/-1}
+label{display:grid;gap:4px;font-size:13px;color:var(--mut)}
+input,select,textarea{font:16px Inter,sans-serif;padding:10px 12px;border-radius:8px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);width:100%}
+textarea{min-height:70px;resize:vertical}
+.note{font-size:13px;color:var(--mut);margin:8px 0 0}
+.status{margin-top:12px;font-size:15px;color:var(--acc2);min-height:1.5em}
+.err{color:#c0392b}
+.sum{display:flex;flex-wrap:wrap;gap:28px;padding:14px 0;border-top:3px solid var(--acc);border-bottom:1px solid var(--rule);margin:14px 0}
+.sum b{display:block;font:400 32px "Libre Caslon Text",serif;line-height:1.1}
+.sum span{font-size:13px;color:var(--mut)}
+.tools{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px}
+.tools input{flex:1 1 180px;width:auto}.tools select{flex:0 1 180px;width:auto}
+ul{list-style:none;margin:0;padding:0}
+li.it{display:grid;grid-template-columns:72px minmax(0,1fr) auto;gap:14px;align-items:center;padding:12px 0;border-bottom:1px solid var(--rule)}
+li.it img,li.it .ph{width:72px;height:72px;object-fit:cover;border-radius:8px;background:var(--card)}
+.nm{font-weight:600}.meta{font-size:13px;color:var(--mut)}
+.val{font:400 18px "Libre Caslon Text",serif;text-align:end}
+.val button{display:block;margin:6px 0 0 auto;min-height:36px;font-size:13px;padding:0 10px}
+.empty{color:var(--mut);padding:30px 0;text-align:center}
+.bar{height:8px;border-radius:4px;background:var(--rule);overflow:hidden;margin-top:3px}.bar i{display:block;height:100%;background:var(--acc2)}
+.cats{display:grid;gap:8px;margin:0 0 18px}.cats div{font-size:13px}
+@media(prefers-reduced-motion:no-preference){.spin{animation:s 1s linear infinite}@keyframes s{to{transform:rotate(360deg)}}}
+</style>
+</head>
+<body>
+<header><div class="w">
+<h1>Eiendelsregister</h1>
+<p>Ta eller last opp et bilde av en ting. Claude gjenkjenner den, foreslår kategori og verdi, og du lagrer den i listen. Alt lagres bare på denne enheten.</p>
+</div></header>
+<main class="w">
+<section>
+<h2>Ny eiendel</h2>
+<div class="drop" id="drop" tabindex="0" role="button" aria-label="Velg eller ta bilde">
+<div id="dropIn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h3l2-3h8l2 3h3v11H3z"/><circle cx="12" cy="13" r="4"/></svg>
+<p><strong>Trykk for å ta bilde</strong><br><span class="note">eller dra et bilde hit</span></p></div>
+</div>
+<input type="file" id="file" accept="image/*" capture="environment" hidden>
+<div class="row"><button class="p" id="go" disabled>Gjenkjenn med KI</button><button id="reset">Nullstill</button></div>
+<div class="status" id="st" aria-live="polite"></div>
+<form id="pw" class="pw" hidden><label class="f">Passord for gjenkjenning<input id="pw_in" type="password" autocomplete="current-password"></label><button class="p" type="submit">Lagre passord</button></form>
+<form id="fm" hidden>
+<label class="f">Navn<input id="f_name" required></label>
+<label>Kategori<select id="f_cat"></select></label>
+<label>Merke / modell<input id="f_brand"></label>
+<label>Anslått verdi (kr)<input id="f_value" type="number" min="0" step="1" inputmode="numeric"></label>
+<label>Tilstand<select id="f_cond"><option>Ny</option><option>Som ny</option><option>Pent brukt</option><option>Brukt</option><option>Slitt</option></select></label>
+<label>Rom / plassering<input id="f_room" placeholder="f.eks. stue"></label>
+<label>Kjøpsår<input id="f_year" type="number" min="1900" max="2100" inputmode="numeric"></label>
+<label class="f">Beskrivelse<textarea id="f_desc"></textarea></label>
+<div class="f row" style="margin:0"><button class="p" type="submit">Lagre i listen</button></div>
+<p class="note f" id="conf"></p>
+</form>
+</section>
+<section>
+<h2>Mine eiendeler</h2>
+<div class="sum"><div><b id="tot">0 kr</b><span>samlet anslått verdi</span></div><div><b id="cnt">0</b><span>eiendeler</span></div></div>
+<div class="cats" id="cats"></div>
+<div class="tools"><input id="q" type="search" placeholder="Søk" aria-label="Søk"><select id="fc" aria-label="Filtrer kategori"><option value="">Alle kategorier</option></select><button id="csv">Last ned CSV</button></div>
+<p class="note" id="where"></p>
+<ul id="list"></ul>
+</section>
+</main>
+<script src="app.js" type="module"></script>
+</body>
+</html>

@@ -1,17 +1,35 @@
 # Eiendelsregister
 
-App for å kartlegge eiendeler: ta bilde av en ting, la KI (Claude) gjenkjenne den, og lagre den i et register med kategori, merke, tilstand, anslått verdi og plassering.
+App for å kartlegge eiendeler: ta bilde av en ting, la Claude gjenkjenne den, og lagre den i et register med kategori, merke, tilstand, anslått verdi og plassering.
 
-## Status
+## Slik er den bygget
 
-Første prototype er én HTML-fil (`index.html`) laget som en Claude-artifact. Den bruker artifact-plattformens funksjoner:
+- **`public/`**: installerbar nettapp (PWA). Kamera via filvelgeren på mobil, lagring i IndexedDB på enheten, CSV-eksport, fungerer offline (unntatt gjenkjenning).
+- **`server.js` + `identify.js`**: liten Node/Express-server som serverer appen og har ett endepunkt, `POST /api/identify`. Den sender bildet til Claude (standard `claude-haiku-5-5`, kan byttes med `CLAUDE_MODEL`) og får tilbake strukturert JSON (navn, kategori, merke, modell, tilstand, verdi i kr, beskrivelse, sikkerhet). API-nøkkelen ligger bare på serveren, og `APP_PASSWORD` hindrer andre i å bruke den.
+- **`prototype/`**: første versjon laget som Claude-artifact, beholdt som referanse.
 
-- `sample` (Claude med bilder) for gjenkjenning
-- `db` + `user` for privat lagring per bruker
-- `localStorage` som reserve når de ikke er tilgjengelige
+## Kjøre lokalt
 
-Kjørt utenfor claude.ai fungerer siden med manuell utfylling og lokal lagring, men uten KI-gjenkjenning. For en frittstående app må gjenkjenningen flyttes til en egen backend som kaller Claude API.
+Krever Node 20.12 eller nyere.
 
-## Plan
+```sh
+npm install
+ant auth login          # eller: cp .env.example .env og sett ANTHROPIC_API_KEY
+npm start               # http://localhost:3000
+npm test
+```
 
-Se plandokumentet i prosjektet. Kort: PWA først, Claude vision for gjenkjenning, Supabase/Firebase eller lokal lagring som database.
+## Legge den på nett
+
+Se [docs/HOSTING.md](docs/HOSTING.md) for steg-for-steg-oppskrift med Render (gratis). `render.yaml` har oppsettet.
+
+## API
+
+`POST /api/identify` med `{ "image": "<base64>", "mediaType": "image/jpeg" }` (maks 5 MB) og header `x-app-password` når `APP_PASSWORD` er satt.
+Svar: `{ navn, kategori, merke, modell, tilstand, verdi_nok, beskrivelse, sikkerhet }`.
+
+## Videre
+
+- Synkronisering mellom enheter og innlogging (f.eks. Supabase).
+- Flere bilder per ting (kvittering, serienummer), garantidato.
+- PDF-rapport for forsikring.
