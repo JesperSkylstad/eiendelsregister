@@ -41,6 +41,19 @@ const SCHEMA = {
   additionalProperties: false,
 };
 
+// «Én ting»: bare hovedtingen i bildet, uten ramme. Kortere svar, så det går raskere.
+function promptOne() {
+  return `Du hjelper en person i Norge med å registrere eiendeler for forsikring og oversikt.
+Bildet viser én eiendel. Beskriv bare denne ene tingen (den som er tydeligst i midten eller størst), og returner nøyaktig én oppføring.
+- navn: det mest presise produktnavnet du kan gi. Kjenner du igjen merke eller modell (også ut fra form og design), bruk det i navnet, f.eks. «Apple AirPods Pro (2. generasjon)».
+- antall: 1 med mindre det tydelig er flere like
+- merke og modell hvis du kan se eller kjenne dem igjen, ellers null
+- verdi_nok: anslått bruktverdi i norske kroner per stykk i dag
+- beskrivelse: én kort setning på norsk
+- sikkerhet: tall mellom 0 og 1
+- boks: sett x1=0, y1=0, x2=0, y2=0`;
+}
+
 function prompt(width, height) {
   const size = width && height ? `Bildet er ${width} x ${height} piksler. ` : "";
   return `Du hjelper en person i Norge med å registrere eiendeler for forsikring og oversikt.
@@ -60,7 +73,8 @@ Finner du ingen eiendeler, returner en tom liste.`;
 
 export class InputError extends Error {}
 
-export function validateImage({ image, mediaType, width, height }) {
+export function validateImage({ image, mediaType, width, height, mode }) {
+  if (mode != null && mode !== "en" && mode !== "flere") throw new InputError("Ugyldig modus.");
   for (const v of [width, height]) if (v != null && !(Number.isInteger(v) && v > 0 && v <= 10000)) throw new InputError("Ugyldig bildestørrelse.");
   if (typeof image !== "string" || image.length === 0) throw new InputError("Mangler bilde.");
   if (!MEDIA_TYPES.includes(mediaType)) throw new InputError("Bildeformatet støttes ikke.");
@@ -83,7 +97,7 @@ const speed = (model) => NO_THINKING_MODELS.includes(model) ? { thinking: { type
 // Server-side fallback ved avslag finnes for disse, ikke for Haiku.
 const FALLBACK_MODELS = ["claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-fable-5-1"];
 
-export function requestParams({ image, mediaType, width, height }, model = process.env.CLAUDE_MODEL || DEFAULT_MODEL) {
+export function requestParams({ image, mediaType, width, height, mode }, model = process.env.CLAUDE_MODEL || DEFAULT_MODEL) {
   const params = {
     model,
     max_tokens: 8000,
@@ -96,7 +110,7 @@ export function requestParams({ image, mediaType, width, height }, model = proce
       role: "user",
       content: [
         { type: "image", source: { type: "base64", media_type: mediaType, data: image } },
-        { type: "text", text: prompt(width, height) },
+        { type: "text", text: mode === "en" ? promptOne() : prompt(width, height) },
       ],
     }],
   };
@@ -117,7 +131,8 @@ export async function identify(input, anthropic = getClient()) {
     throw err;
   }
   const text = response.content.filter((b) => b.type === "text").map((b) => b.text).join("");
-  return { gjenstander: normalize(JSON.parse(text), input) };
+  const list = normalize(JSON.parse(text), input);
+  return { gjenstander: input.mode === "en" ? list.slice(0, 1).map((g) => ({ ...g, boks: null })) : list };
 }
 
 const ESTIMATE_SCHEMA = {

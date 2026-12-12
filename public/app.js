@@ -190,7 +190,7 @@ async function identifyCanvas(canvas) {
   const res = await fetch("api/identify", {
     method: "POST",
     headers: authHeaders(),
-    body: JSON.stringify({ image: canvas.toDataURL("image/jpeg", 0.8).split(",")[1], mediaType: "image/jpeg", width: canvas.width, height: canvas.height }),
+    body: JSON.stringify({ image: canvas.toDataURL("image/jpeg", 0.8).split(",")[1], mediaType: "image/jpeg", width: canvas.width, height: canvas.height, mode: getMode() }),
   });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) { const e = new Error("auth"); e.auth = true; throw e; }
@@ -243,6 +243,17 @@ $("drop").onclick = () => $("file").click();
 $("drop").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } };
 $("cam").onclick = () => $("camfile").click();
 $("pick").onclick = () => $("file").click();
+
+// Én ting eller flere ting per bilde. «Én ting» er raskere. Valget huskes.
+const MODE_KEY = "eiendeler-modus";
+const getMode = () => { try { return localStorage.getItem(MODE_KEY) || "flere"; } catch { return "flere"; } };
+function showMode() {
+  const m = getMode();
+  document.querySelectorAll("#mode [data-mode]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.mode === m));
+  $("modeHint").textContent = m === "en" ? "Raskest. Ta bilde av én ting om gangen." : "Finner alt i bildet, f.eks. en hel hylle eller et rom.";
+}
+$("mode").onclick = (e) => { const b = e.target.closest("[data-mode]"); if (!b) return; try { localStorage.setItem(MODE_KEY, b.dataset.mode); } catch {} showMode(); };
+showMode();
 $("file").onchange = (e) => { handleFiles(e.target.files); e.target.value = ""; };
 $("camfile").onchange = (e) => { handleFiles(e.target.files); e.target.value = ""; };
 $("drop").ondragover = (e) => { e.preventDefault(); $("drop").classList.add("over"); };

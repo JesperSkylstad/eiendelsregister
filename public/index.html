@@ -139,6 +139,7 @@ ul.grid li.ed,ul.grid li.empty{grid-column:1/-1}
 .hhf{display:flex;gap:8px;align-items:end;margin-top:10px}.hhf label{flex:1}
 .acct h3{margin:0 0 4px;font:600 16px Inter,sans-serif}
 .chk{display:flex!important;align-items:center;gap:10px;font-size:15px;color:var(--ink)}.edf .chk input{width:22px;height:22px;accent-color:var(--acc)}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:12px;background:var(--card);margin-bottom:6px}.seg button{border:0;background:none;min-height:40px}.seg button[aria-pressed=true]{background:var(--bg);color:var(--acc2);box-shadow:0 1px 4px rgb(0 0 0/.15)}
 .intro{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:16px;background:rgb(0 0 0/.55)}
 .introbox{width:min(440px,100%);border-radius:18px;background:var(--bg);padding:28px 22px 18px;text-align:center}
 .introbox svg{width:72px;height:72px;fill:none;stroke:var(--acc2);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
@@ -170,6 +171,8 @@ ul.grid li.ed,ul.grid li.empty{grid-column:1/-1}
 <datalist id="rooms"></datalist>
 <div class="chips" id="roomChips"></div>
 </div>
+<div class="seg" id="mode" role="group" aria-label="Hva skal gjenkjennes"><button type="button" data-mode="en">Én ting</button><button type="button" data-mode="flere">Flere ting</button></div>
+<p class="note" id="modeHint" style="margin:0 0 10px"></p>
 <div class="drop" id="drop" tabindex="0" role="button" aria-label="Ta eller velg bilder">
 <div id="dropIn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h3l2-3h8l2 3h3v11H3z"/><circle cx="12" cy="13" r="4"/></svg>
 <p><strong>Ta bilder rundt i rommet</strong><br><span class="note">Ta så mange bilder du vil. Alt som gjenkjennes samles under, og du lagrer alt på én gang.</span></p></div>
