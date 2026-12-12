@@ -523,6 +523,7 @@ document.querySelector(".nav").onclick = (e) => {
 
 async function loadLan() {
   $("nLan").hidden = !session;
+  if (!$("lendPick").hidden) renderLendPick();
   if (!session || !store.loans) { loans = []; avail = []; if (view === "lan") showView("mine"); return; }
   try {
     [loans, avail] = await Promise.all([store.loans(), store.lendable()]);
@@ -559,6 +560,37 @@ function renderLan() {
     return row(thumb(i.bilde), i.navn, meta, btn);
   }).join("") : `<li class="empty">Ingen andre har merket noe til utlån ennå.</li>`;
 }
+
+// --- Velg flere ting til utlån, med søk ---
+function renderLendPick() {
+  const q = $("lendQ").value.trim().toLowerCase();
+  const me = session?.user.id;
+  const ute = new Set(loans.filter((l) => l.eier_id === me && l.status === "godkjent").map((l) => l.item_id));
+  const hit = items.filter((i) => !q || [i.navn, i.kategori, i.merke, i.rom].some((v) => (v || "").toLowerCase().includes(q)));
+  const n = items.filter((i) => i.utlan).length;
+  $("lendCount").textContent = `${n} av ${items.length} ting er til utlån.` + (q ? ` Viser ${hit.length} treff.` : "");
+  $("lendList").innerHTML = hit.length ? hit.map((i) => {
+    const meta = esc([i.kategori, i.rom].filter(Boolean).join(" · "));
+    return `<li class="it pick" data-row="${esc(i.id)}">${thumb(i.bilde)}<div><div class="nm">${esc(i.navn || "Uten navn")}</div><div class="meta">${meta}${ute.has(i.id) ? " · utlånt nå" : ""}</div></div><div class="val"><input type="checkbox" aria-label="Til utlån: ${esc(i.navn || "")}" data-lend="${esc(i.id)}" ${i.utlan ? "checked" : ""} ${ute.has(i.id) ? "disabled" : ""}></div></li>`;
+  }).join("") : `<li class="empty">${items.length ? "Ingen treff." : "Du har ingen eiendeler ennå."}</li>`;
+}
+$("lendOpen").onclick = () => { $("lendPick").hidden = false; $("lendOpen").hidden = true; $("lendQ").value = ""; renderLendPick(); $("lendQ").focus(); };
+$("lendDone").onclick = () => { $("lendPick").hidden = true; $("lendOpen").hidden = false; };
+$("lendQ").oninput = renderLendPick;
+// Trykk hvor som helst på raden for å krysse av.
+$("lendList").onclick = (e) => {
+  if (e.target.matches("input")) return;
+  const c = e.target.closest("li.pick")?.querySelector("[data-lend]");
+  if (c && !c.disabled) { c.checked = !c.checked; c.dispatchEvent(new Event("change", { bubbles: true })); }
+};
+$("lendList").onchange = async (e) => {
+  const c = e.target.closest("[data-lend]"); if (!c) return;
+  const it = items.find((i) => i.id === c.dataset.lend); if (!it) return;
+  c.disabled = true;
+  try { await store.setLend(it.id, c.checked); it.utlan = c.checked; render(); }
+  catch { c.checked = !c.checked; $("lendCount").textContent = "Fikk ikke lagret. Prøv igjen."; }
+  c.disabled = false; renderLendPick();
+};
 
 // --- Push-varsler ---
 let vapidKey = null;
