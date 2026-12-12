@@ -59,7 +59,13 @@ $("pw").onsubmit = (e) => {
   $("pw").hidden = true; $("pw_in").value = "";
   st("Passord lagret. Ta bildet på nytt for å gjenkjenne.");
 };
-const st = (t, e) => { $("st").textContent = t; $("st").className = "status" + (e ? " err" : ""); };
+// Statusmeldinger vises som en liten boble nederst. Meldinger som slutter på «…» blir stående.
+let stTimer;
+const st = (t, e) => {
+  $("st").textContent = t; $("st").className = "status toast" + (e ? " err" : "");
+  clearTimeout(stTimer);
+  if (t && !t.endsWith("…")) stTimer = setTimeout(() => { $("st").textContent = ""; }, e ? 7000 : 4000);
+};
 const opts = (list, sel) => list.map((c) => `<option${c === sel ? " selected" : ""}>${esc(c)}</option>`).join("");
 
 // Bilder skaleres til maks 1092 px, så Claude ser dem i samme størrelse og rammene stemmer.
@@ -89,7 +95,7 @@ function crop(canvas, b) {
     x = Math.max(0, b.x1 - px); y = Math.max(0, b.y1 - py);
     w = Math.min(canvas.width, b.x2 + px) - x; h = Math.min(canvas.height, b.y2 + py) - y;
   }
-  const r = Math.min(1, 240 / Math.max(w, h));
+  const r = Math.min(1, 400 / Math.max(w, h));
   const c = document.createElement("canvas");
   c.width = Math.max(1, Math.round(w * r)); c.height = Math.max(1, Math.round(h * r));
   c.getContext("2d").drawImage(canvas, x, y, w, h, 0, 0, c.width, c.height);
@@ -233,6 +239,7 @@ async function handleFiles(files) {
 $("drop").onclick = () => $("file").click();
 $("drop").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } };
 $("cam").onclick = () => $("camfile").click();
+$("pick").onclick = () => $("file").click();
 $("file").onchange = (e) => { handleFiles(e.target.files); e.target.value = ""; };
 $("camfile").onchange = (e) => { handleFiles(e.target.files); e.target.value = ""; };
 $("drop").ondragover = (e) => { e.preventDefault(); $("drop").classList.add("over"); };
@@ -274,7 +281,17 @@ function fillRooms() {
   const fromItems = items.map((i) => i.rom).filter(Boolean);
   const all = [...new Set([...getRooms(), ...fromItems])].slice(0, 20);
   $("rooms").innerHTML = all.map((r) => `<option value="${esc(r)}">`).join("");
+  const chips = [...new Set([...all, ...DEFAULT_ROOMS])].slice(0, 14);
+  const cur = $("roomAll").value.trim();
+  $("roomChips").innerHTML = chips.map((r) => `<button type="button" data-room="${esc(r)}" aria-pressed="${r === cur}">${esc(r)}</button>`).join("");
 }
+const DEFAULT_ROOMS = ["Stue", "Kjøkken", "Soverom", "Bad", "Gang", "Kontor", "Bod", "Garasje"];
+$("roomChips").onclick = (e) => {
+  const b = e.target.closest("[data-room]"); if (!b) return;
+  $("roomAll").value = b.getAttribute("aria-pressed") === "true" ? "" : b.dataset.room;
+  fillRooms();
+};
+$("roomAll").oninput = () => fillRooms();
 
 let editing = null;
 const today = () => new Date().toLocaleDateString("sv");
@@ -289,7 +306,12 @@ function warranty(i) {
 }
 function itemRow(i) {
   const l = loans.find((x) => x.item_id === i.id && x.status === "godkjent");
-  return `<li class="it">${thumb(i.bilde)}<div><button class="nmb" data-edit="${esc(i.id)}" aria-label="Rediger ${esc(i.navn)}"><span class="nm">${esc(i.navn)}</span></button><div class="meta">${esc([i.kategori, i.merke, i.tilstand, i.rom, i.aar].filter(Boolean).join(" · "))}</div>${l ? `<div class="meta"><b>Utlånt til ${who(l.laaner_email)}</b>${l.til_dato ? ` til ${dato(l.til_dato)}` : ""}</div>` : ""}${warranty(i)}${hasRec(i) ? `<div class="meta"><button class="lnk" data-rcpt="${esc(i.id)}">Vis kvittering</button></div>` : ""}${i.beskrivelse ? `<div class="meta">${esc(i.beskrivelse)}</div>` : ""}</div><div class="val">${kr(i.verdi)}${session ? `<button data-lend="${esc(i.id)}" class="${i.utlan ? "on" : ""}" aria-pressed="${!!i.utlan}">${i.utlan ? "Til utlån ✓" : "Lån ut"}</button>` : ""}<button data-edit="${esc(i.id)}">Endre</button></div></li>`;
+  const days = i.garanti_til ? (new Date(i.garanti_til) - new Date(today())) / 864e5 : null;
+  const tags = [
+    l ? `<span class="tag out">Utlånt til ${who(l.laaner_email)}</span>` : i.utlan ? `<span class="tag lend">Til utlån</span>` : "",
+    days != null && days >= 0 && days <= 60 ? `<span class="tag warn">Garanti går ut</span>` : "",
+  ].join("");
+  return `<li class="card" data-edit="${esc(i.id)}" tabindex="0" aria-label="${esc(i.navn)}, ${kr(i.verdi)}. Trykk for å endre.">${thumb(i.bilde)}<div class="tags">${tags}</div><div class="cb"><div class="nm">${esc(i.navn)}</div><div class="meta">${esc(i.rom || i.kategori || "")}</div><div class="cv">${kr(i.verdi)}</div></div></li>`;
 }
 function editRow(i) {
   return `<li class="ed" data-id="${esc(i.id)}"><form id="edf" class="edf">
@@ -302,6 +324,9 @@ function editRow(i) {
 <label>Kjøpsår<input name="aar" type="number" min="1900" max="2100" inputmode="numeric" value="${i.aar ?? ""}"></label>
 <label>Garanti til<input name="garanti_til" type="date" value="${esc(i.garanti_til || "")}"></label>
 <label class="w2">Beskrivelse<textarea name="beskrivelse">${esc(i.beskrivelse)}</textarea></label>
+${session ? `<label class="w2 chk"><input type="checkbox" name="utlan" ${i.utlan ? "checked" : ""}> Kan lånes av husstanden</label>` : ""}
+${(() => { const l = loans.find((x) => x.item_id === i.id && x.status === "godkjent"); return l ? `<p class="w2 meta"><b>Utlånt til ${who(l.laaner_email)}</b> siden ${dato(l.besvart)}${l.til_dato ? `, skal leveres ${dato(l.til_dato)}` : ""}.</p>` : ""; })()}
+${i.garanti_til ? `<div class="w2">${warranty(i)}</div>` : ""}
 <div class="w2 rc"><span class="meta" id="rcSt">${hasRec(i) ? "Kvittering er lagret." : "Ingen kvittering."}</span>
 <button type="button" id="rcAdd">${hasRec(i) ? "Bytt kvittering" : "Legg til kvittering"}</button>${hasRec(i) ? `<button type="button" data-rcpt="${esc(i.id)}">Vis</button><button type="button" id="rcDel">Fjern</button>` : ""}
 <input type="file" id="rcFile" accept="image/*" hidden></div>
@@ -315,13 +340,17 @@ function render() {
   const tot = items.reduce((s, i) => s + (i.verdi || 0), 0);
   $("tot").textContent = kr(tot); $("cnt").textContent = items.length;
   const by = {};
-  items.forEach((i) => by[i.kategori] = (by[i.kategori] || 0) + (i.verdi || 0));
-  const top = Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 5);
-  $("cats").innerHTML = tot ? top.map(([c, v]) => `<div>${esc(c)} · ${kr(v)}<div class="bar"><i style="width:${(v / tot * 100).toFixed(1)}%"></i></div></div>`).join("") : "";
-  const vis = items.filter((i) => i.id === editing || ((!fc || i.kategori === fc) && (!q || [i.navn, i.merke, i.rom, i.beskrivelse, i.kategori].join(" ").toLowerCase().includes(q))));
+  items.forEach((i) => { const r = i.rom || "Uten rom"; by[r] = (by[r] || 0) + (i.verdi || 0); });
+  const rooms = Object.entries(by).sort((a, b) => b[1] - a[1]);
+  if (roomF && !by[roomF]) roomF = "";
+  $("cats").innerHTML = rooms.length > 1 ? [["", tot], ...rooms].map(([r, v]) => `<button type="button" data-rf="${esc(r)}" aria-pressed="${r === roomF}">${esc(r || "Alle")}<small>${kr(v)}</small></button>`).join("") : "";
+  const vis = items.filter((i) => i.id === editing || ((!roomF || (i.rom || "Uten rom") === roomF) && (!fc || i.kategori === fc) && (!q || [i.navn, i.merke, i.rom, i.beskrivelse, i.kategori].join(" ").toLowerCase().includes(q))));
   $("list").innerHTML = vis.length ? vis.map((i) => i.id === editing ? editRow(i) : itemRow(i)).join("")
-    : `<li class="empty">${items.length ? "Ingen treff." : "Ingen eiendeler ennå. Ta et bilde for å starte."}</li>`;
+    : `<li class="empty">${items.length ? "Ingen treff." : "Ingen eiendeler ennå. Trykk på kameraknappen nederst for å starte."}</li>`;
 }
+let roomF = "";
+$("cats").onclick = (e) => { const b = e.target.closest("[data-rf]"); if (b) { roomF = b.dataset.rf; render(); } };
+$("list").addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.matches("li.card")) { e.preventDefault(); e.target.click(); } });
 
 async function showReceipt(id) {
   const it = items.find((i) => i.id === id);
@@ -336,7 +365,7 @@ $("list").onclick = async (e) => {
   const rc = e.target.closest("[data-rcpt]");
   if (rc) { e.preventDefault(); return showReceipt(rc.dataset.rcpt); }
   const ed = e.target.closest("[data-edit]");
-  if (ed) { editing = ed.dataset.edit; pendingRec = undefined; render(); $("edf")?.querySelector("[name=navn]")?.focus(); return; }
+  if (ed) { editing = ed.dataset.edit; pendingRec = undefined; render(); $("edf")?.scrollIntoView?.({ block: "start", behavior: "smooth" }); return; }
   if (e.target.id === "edCancel") { editing = null; render(); return; }
   if (e.target.id === "rcAdd") return $("rcFile").click();
   if (e.target.id === "rcDel") { pendingRec = null; $("rcSt").textContent = "Kvitteringen fjernes når du lagrer."; return; }
@@ -386,6 +415,7 @@ $("list").addEventListener("submit", async (e) => {
     navn: f.navn.value.trim() || "Uten navn", kategori: f.kategori.value, verdi: num(f.verdi.value) || 0,
     merke: f.merke.value.trim(), tilstand: f.tilstand.value, rom: f.rom.value.trim(), aar: num(f.aar.value),
     garanti_til: f.garanti_til.value || null, beskrivelse: f.beskrivelse.value.trim(),
+    ...(f.utlan && { utlan: f.utlan.checked }),
   };
   if (pendingRec !== undefined) { upd.kvittering = pendingRec; upd.har_kvittering = !!pendingRec; }
   const btn = form.querySelector("[type=submit]"); btn.disabled = true;
@@ -434,7 +464,7 @@ async function load() {
     items = (await store.all()).sort((a, b) => b.lagret.localeCompare(a.lagret));
     $("where").textContent = session
       ? "Lagres på brukeren din og synkes mellom enhetene dine."
-      : "Lagres bare på denne enheten. Last ned CSV jevnlig som sikkerhetskopi.";
+      : "Lagres bare på denne enheten. Logg inn under «Meg» for å lagre på brukeren din.";
   } catch {
     items = [];
     $("where").textContent = "Fikk ikke hentet listen. Sjekk nettet og prøv igjen.";
@@ -452,18 +482,31 @@ const dato = (t) => t ? new Date(t).toLocaleDateString("nb-NO", { day: "numeric"
 const thumb = (b) => b?.startsWith("data:image/") ? `<img alt="" src="${esc(b)}">` : `<div class="ph"></div>`;
 const row = (img, nm, meta, btns = "") => `<li class="it">${img}<div><div class="nm">${esc(nm)}</div><div class="meta">${meta}</div></div><div class="val">${btns}</div></li>`;
 
-function showTab(t) {
-  const lan = t === "lan" && !!session;
-  $("tabMine").hidden = lan; $("tabLan").hidden = !lan;
-  $("t_mine").setAttribute("aria-selected", !lan); $("t_lan").setAttribute("aria-selected", lan);
-  if (lan) loadLan();
+// --- Visninger og menyen nederst ---
+const VIEWS = { mine: "vMine", add: "vAdd", lan: "tabLan", meg: "vMeg" };
+let view = "mine";
+function showView(v) {
+  if (v === "lan" && !session) v = "meg";
+  view = v;
+  for (const [k, id] of Object.entries(VIEWS)) $(id).hidden = k !== v;
+  document.querySelectorAll(".nav [data-v]").forEach((b) => {
+    const k = b.dataset.v === "addv" ? "add" : b.dataset.v;
+    if (b.classList.contains("fab")) return;
+    if (k === v) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  });
+  if (v === "lan") loadLan();
+  window.scrollTo?.(0, 0);
 }
-$("t_mine").onclick = () => showTab("mine");
-$("t_lan").onclick = () => showTab("lan");
+const showTab = (t) => showView(t === "lan" ? "lan" : "mine");
+document.querySelector(".nav").onclick = (e) => {
+  const b = e.target.closest("[data-v]"); if (!b) return;
+  if (b.dataset.v === "add") { showView("add"); $("camfile").click(); }
+  else showView(b.dataset.v === "addv" ? "add" : b.dataset.v);
+};
 
 async function loadLan() {
-  $("tabs").hidden = !session;
-  if (!session || !store.loans) { loans = []; avail = []; showTab("mine"); return; }
+  $("nLan").hidden = !session;
+  if (!session || !store.loans) { loans = []; avail = []; if (view === "lan") showView("mine"); return; }
   try {
     [loans, avail] = await Promise.all([store.loans(), store.lendable()]);
     $("lanSt").textContent = "";
@@ -557,7 +600,9 @@ async function updateAccount() {
   $("acctBtns").hidden = !session;
   $("acctTxt").textContent = session
     ? `Innlogget som ${session.user.email}.`
-    : "Logg inn for å lagre listen på brukeren din, så finner du den igjen på alle enheter.";
+    : "Logg inn for å lagre listen på brukeren din, så finner du den igjen på alle enheter og kan låne med husstanden.";
+  $("who").textContent = session ? session.user.email.split("@")[0] : "";
+  loadHousehold();
   $("migrate").hidden = true;
   if (session) {
     const local = await localStore.all().catch(() => []);
@@ -567,6 +612,48 @@ async function updateAccount() {
     }
   }
 }
+
+// --- Husstanden: se og inviter medlemmer ---
+async function loadHousehold() {
+  if (!session || !sb) { $("hhBox").hidden = true; return; }
+  const { data, error } = await sb.from("husstand").select("email").order("email");
+  if (error || !data?.length) { $("hhBox").hidden = true; return; }
+  const me = session.user.email.toLowerCase();
+  $("hhBox").hidden = false;
+  $("hhList").innerHTML = data.map((m) => `<li><span>${esc(m.email)}${m.email === me ? " (deg)" : ""}</span>${m.email === me ? "" : `<button data-rm="${esc(m.email)}">Fjern</button>`}</li>`).join("");
+}
+$("hhForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const email = $("hhEmail").value.trim().toLowerCase();
+  const { error } = await sb.from("husstand").insert({ email });
+  $("hhSt").textContent = error
+    ? (/duplicate|unique/i.test(error.message) ? "Den e-posten er allerede med." : "Fikk ikke invitert. Sjekk e-posten og prøv igjen.")
+    : `${email} er lagt til. Be dem åpne appen og opprette konto med den e-posten.`;
+  if (!error) $("hhEmail").value = "";
+  loadHousehold();
+};
+$("hhList").onclick = async (e) => {
+  const b = e.target.closest("[data-rm]"); if (!b) return;
+  if (!b.dataset.c) { b.dataset.c = 1; b.textContent = "Bekreft"; return; }
+  await sb.from("husstand").delete().eq("email", b.dataset.rm);
+  loadHousehold();
+};
+
+// --- Introduksjon første gang ---
+const INTRO_KEY = "eiendeler-intro";
+let slide = 0;
+function showSlide(n) {
+  slide = n;
+  document.querySelectorAll("#intro .slide").forEach((el) => el.hidden = +el.dataset.s !== n);
+  document.querySelectorAll("#intro .dots i").forEach((d, i) => d.classList.toggle("on", i === n));
+  $("introNext").textContent = n === 2 ? "Kom i gang" : "Neste";
+}
+function openIntro() { showSlide(0); $("intro").hidden = false; $("introNext").focus(); }
+function closeIntro() { $("intro").hidden = true; try { localStorage.setItem(INTRO_KEY, "1"); } catch {} }
+$("introNext").onclick = () => slide < 2 ? showSlide(slide + 1) : closeIntro();
+$("introSkip").onclick = closeIntro;
+$("introAgain").onclick = openIntro;
+try { if (!localStorage.getItem(INTRO_KEY)) openIntro(); } catch {}
 
 $("login").onsubmit = async (e) => {
   e.preventDefault();
