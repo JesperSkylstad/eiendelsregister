@@ -3,14 +3,14 @@
 Hver bruker har et antall bilder. Nye brukere får en gratis startpakke (`STARTPAKKE`, standard 50).
 Ett bilde trekkes først når gjenkjenningen har lyktes. De som står i `ALLOWED_EMAILS` (eierne), og innlogging med `APP_PASSWORD`, er gratis.
 
-Pakkene er priset etter faktisk kostnad: Vipps-gebyret (2,49 % + 1 kr) trekkes fra, og resten deles på 1 øre per bilde
+Pakkene er priset etter faktisk kostnad: Vipps-gebyret (2,99 % + 1 kr for Betalingsintegrasjon) trekkes fra, og resten deles på 1 øre per bilde
 (Haiku koster rundt 0,6 øre per bilde; resten er buffer for valuta og store bilder):
 
 | Pris | Bilder |
 |---|---|
-| 20 kr | 1 850 |
-| 50 kr | 4 775 |
-| 100 kr | 9 651 |
+| 20 kr | 1 840 |
+| 50 kr | 4 750 |
+| 100 kr | 9 601 |
 
 ## Slik slår du det på
 

@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 
 // Pakker priset etter faktisk kostnad: Vipps-gebyr (prosent + fast) trekkes fra, og resten deles på kostnaden per bilde.
-// Standard: 2,49 % + 1 kr i gebyr og 1 øre per bilde (Haiku koster rundt 0,6 øre; resten er buffer for valuta og store bilder).
-export function packages({ prices = [20, 50, 100], feePct = 2.49, feeFixedKr = 1, costOre = 1 } = {}) {
+// Standard: 2,99 % + 1 kr i gebyr og 1 øre per bilde (Haiku koster rundt 0,6 øre; resten er buffer for valuta og store bilder).
+export function packages({ prices = [20, 50, 100], feePct = 2.99, feeFixedKr = 1, costOre = 1 } = {}) {
   return prices.map((kr) => ({ kr, bilder: Math.max(0, Math.floor(((kr - kr * feePct / 100 - feeFixedKr) * 100) / costOre)) }));
 }
 

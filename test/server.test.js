@@ -209,7 +209,7 @@ test("én ting: egen instruks, bare én oppføring og ingen ramme", async () => 
 
 test("kreditt: pakkene dekker bare kostnad og gebyr", async () => {
   const { packages } = await import("../vipps.js");
-  assert.deepEqual(packages(), [{ kr: 20, bilder: 1850 }, { kr: 50, bilder: 4775 }, { kr: 100, bilder: 9651 }]);
+  assert.deepEqual(packages(), [{ kr: 20, bilder: 1840 }, { kr: 50, bilder: 4750 }, { kr: 100, bilder: 9601 }]);
 });
 
 test("kreditt: tom saldo gir 402, vellykket bilde trekker ett, eiere er gratis", async () => {
