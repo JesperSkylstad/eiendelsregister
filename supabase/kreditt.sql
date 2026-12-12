@@ -55,14 +55,14 @@ grant execute on function public.bruk_bilde() to authenticated;
 create or replace function public.fullfor_kjop(ref text) returns integer
   language plpgsql security definer set search_path = ''
   as $$
-  declare k record; n integer;
+  declare uid uuid; b integer; n integer;
   begin
-    update public.kjop set status = 'betalt', betalt = now() where reference = ref and status = 'startet' returning user_id, bilder into k;
-    if k.user_id is null then
+    update public.kjop set status = 'betalt', betalt = now() where reference = ref and status = 'startet' returning user_id, bilder into uid, b;
+    if uid is null then
       select bilder into n from public.kreditt where user_id = (select user_id from public.kjop where reference = ref);
       return coalesce(n, 0);
     end if;
-    insert into public.kreditt (user_id, bilder) values (k.user_id, k.bilder)
+    insert into public.kreditt (user_id, bilder) values (uid, b)
       on conflict (user_id) do update set bilder = public.kreditt.bilder + excluded.bilder, oppdatert = now()
       returning bilder into n;
     return n;
