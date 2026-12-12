@@ -302,3 +302,32 @@ test("/personvern er offentlig, og konto kan slettes med service-nøkkel", async
     assert.deepEqual(calls, [["DELETE", "/rest/v1/husstand?email=eq.a%40x.no"], ["DELETE", "/auth/v1/admin/users/u1"]]);
   });
 });
+
+test("bakgrunn: fullfører betalte kjøp og sender påminnelser én gang", async () => {
+  const { createJobs } = await import("../bakgrunn.js");
+  const calls = [], sent = [];
+  const laan = [
+    { id: "l1", navn: "Drill", til_dato: "2026-12-13", eier_id: "e", laaner_id: "m", eier_email: "jesper@x", laaner_email: "morten@x", paaminnet: null },
+    { id: "l2", navn: "Telt", til_dato: "2026-12-10", eier_id: "e", laaner_id: "m", eier_email: "jesper@x", laaner_email: "morten@x", paaminnet: null },
+  ];
+  const sbServer = async (path, o = {}) => {
+    calls.push([o.method || "GET", path.split("?")[0]]);
+    if (path.startsWith("/rest/v1/kjop?status=eq.startet")) return [{ reference: "r1", belop_ore: 2000 }, { reference: "r2", belop_ore: 5000 }];
+    if (path.startsWith("/rest/v1/laan?status")) return laan.filter((l) => !l.done);
+    if (path.startsWith("/rest/v1/laan?id=eq.")) { const l = laan.find((x) => path.includes(x.id)); l.paaminnet = o.body.paaminnet; return null; }
+    if (path.startsWith("/rest/v1/push_subs")) return [{ endpoint: "https://p/" + path.match(/in\.\((.*)\)/)[1], p256dh: "k", auth: "a" }];
+    return null;
+  };
+  const vipps = { get: async (r) => ({ state: r === "r1" ? "AUTHORIZED" : "ABORTED" }), capture: async (r, o) => calls.push(["capture", r, o]) };
+  const send = async (sub, payload) => { sent.push([sub.endpoint, JSON.parse(payload).title]); };
+  const j = createJobs({ sbServer, vipps, vapid: { publicKey: "p", privateKey: "q" }, send, now: () => new Date("2026-12-12T13:00:00Z") });
+  await j.tick();
+  assert.ok(calls.some((c) => c[0] === "capture" && c[1] === "r1" && c[2] === 2000));
+  assert.ok(calls.some((c) => c[0] === "POST" && c[1] === "/rest/v1/rpc/fullfor_kjop"));
+  assert.ok(calls.some((c) => c[0] === "PATCH" && c[1] === "/rest/v1/kjop"));
+  assert.deepEqual(sent, [["https://p/m", "Husk å levere i morgen"], ["https://p/m", "Fristen er passert"], ["https://p/e", "Ikke levert ennå"]]);
+  assert.equal(laan[0].paaminnet, "for"); assert.equal(laan[1].paaminnet, "sen");
+  sent.length = 0;
+  await j.paaminnelser();
+  assert.equal(sent.length, 0, "ingen dobbel påminnelse");
+});

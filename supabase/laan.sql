@@ -74,3 +74,6 @@ create or replace function public.push_targets(p_laan uuid)
   $$;
 revoke execute on function public.push_targets(uuid) from public;
 grant execute on function public.push_targets(uuid) to authenticated;
+
+-- Påminnelser om frist: 'for' = påminnet dagen før, 'sen' = varslet om passert frist. Skrives av serveren.
+alter table public.laan add column if not exists paaminnet text;
