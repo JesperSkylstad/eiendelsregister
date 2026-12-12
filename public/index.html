@@ -75,7 +75,7 @@ li.it img,li.it .ph{width:72px;height:72px;object-fit:cover;border-radius:8px;ba
 .tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:0 12px}
 .tabs button[aria-selected=true]{border-bottom-color:var(--acc);color:var(--acc)}
 .badge{display:inline-block;min-width:20px;padding:0 6px;border-radius:10px;background:var(--acc);color:#fff;font-size:12px;line-height:20px;text-align:center}
-#tabLan h3{margin:22px 0 4px}
+#tabLan h3{margin:22px 0 4px}#lendPick h3{margin:0 0 8px}#lendQ{width:100%;margin-bottom:6px}#lendList{max-height:55vh;overflow:auto}#lendList li.pick{cursor:pointer}#lendList li.pick img,#lendList li.pick .ph{width:48px;height:48px}#lendList li.it{grid-template-columns:48px minmax(0,1fr) auto}#lendList input{width:24px;height:24px}
 .ll .val button+button{margin-top:6px}
 .nmb{all:unset;cursor:pointer;display:block}.nmb:hover .nm{text-decoration:underline}.nmb:focus-visible{outline:3px solid var(--acc2)}
 .lnk{all:unset;cursor:pointer;color:var(--acc2);text-decoration:underline;font-size:13px}
@@ -198,6 +198,14 @@ button.danger{color:#b3261e;border-color:#b3261e}
 <h2>Utlån</h2>
 <div class="acct" id="pushBox" hidden><p class="note" id="pushTxt"></p><div class="row" style="margin:8px 0 0"><button id="pushOn" class="p">Slå på varsler</button></div></div>
 <p class="note" id="lanSt"></p>
+<div class="row" style="margin:6px 0 0"><button id="lendOpen" class="p">Lån ut gjenstander</button></div>
+<div class="acct" id="lendPick" hidden>
+<h3>Velg hva husstanden kan låne</h3>
+<input id="lendQ" type="search" placeholder="Søk etter navn, kategori, merke eller rom" autocomplete="off">
+<p class="note" id="lendCount"></p>
+<ul class="ll" id="lendList"></ul>
+<div class="row" style="margin:8px 0 0"><button id="lendDone">Ferdig</button></div>
+</div>
 <div id="lanReq" hidden><h3>Forespørsler til deg</h3><ul class="ll" id="l_req"></ul></div>
 <div id="lanOut" hidden><h3>Du har lånt ut</h3><ul class="ll" id="l_out"></ul></div>
 <div id="lanIn" hidden><h3>Du låner</h3><ul class="ll" id="l_borrow"></ul></div>
