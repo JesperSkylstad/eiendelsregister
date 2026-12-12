@@ -1,6 +1,6 @@
 # Bildekreditt og påfylling med Vipps
 
-Hver bruker har et antall bilder. Nye brukere får en gratis startpakke (`STARTPAKKE`, standard 50).
+Hver bruker har et antall bilder. Nye brukere får en gratis startpakke (`STARTPAKKE`, standard 1000).
 Ett bilde trekkes først når gjenkjenningen har lyktes. Alle innloggede brukere trekkes likt, også de i `ALLOWED_EMAILS`. Bare innlogging med `APP_PASSWORD` (uten konto) har ingen saldo.
 
 Pakkene er priset etter faktisk kostnad: Vipps-gebyret (2,99 % + 1 kr for Betalingsintegrasjon) trekkes fra, og resten deles på 1 øre per bilde

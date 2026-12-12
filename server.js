@@ -82,7 +82,7 @@ export function createApp({
   vapid = vapidKeys(),
   notify = createNotifier({ ...supabase, vapid, subject: process.env.VAPID_SUBJECT }),
   kreditt = process.env.KREDITT === "on",
-  startpakke = Number(process.env.STARTPAKKE ?? 50),
+  startpakke = Number(process.env.STARTPAKKE ?? 1000),
   pakker = packages(),
   serviceKey = process.env.SUPABASE_SERVICE_KEY,
   vipps = vippsConfig() && vippsClient(vippsConfig()),
