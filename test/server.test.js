@@ -228,7 +228,7 @@ test("kreditt: tom saldo gir 402, vellykket bilde trekker ett, eiere er gratis",
     const c = await call("eier"); assert.equal(c.status, 200);
     assert.deepEqual(rpc, ["min_kreditt", "bruk_bilde", "min_kreditt"]);
     const k = await (await fetch(url + "/api/kreditt", { headers: { authorization: "Bearer eier" } })).json();
-    assert.equal(k.gratis, true);
+    assert.equal(k.gratis, true); assert.equal(k.aktiv, true); assert.equal(k.bilder, 0);
   });
 });
 
