@@ -68,6 +68,12 @@ const st = (t, e) => {
 };
 const opts = (list, sel) => list.map((c) => `<option${c === sel ? " selected" : ""}>${esc(c)}</option>`).join("");
 
+// --- Anonym bruksstatistikk: ingen bruker-id, ingen informasjonskapsler. Økten er et tilfeldig tall per åpning. ---
+const OKT = Math.random().toString(36).slice(2, 12);
+function track(hendelse, detalj) {
+  try { sb?.from("hendelser").insert({ hendelse, okt: OKT, detalj: detalj || null }).then(() => {}, () => {}); } catch {}
+}
+
 // Bilder skaleres til maks 1092 px, så Claude ser dem i samme størrelse og rammene stemmer.
 const MAX_EDGE = 1092;
 function loadImage(file) {
@@ -176,7 +182,8 @@ function renderCandsHeader() {
 }
 $("selAll").onclick = () => { const all = cands.every((c) => c.on); cands.forEach((c) => c.on = !all); renderCands(); };
 $("discard").onclick = () => { cands = []; renderCands(); st(""); };
-$("manual").onclick = () => { addCand({ navn: "", on: true }); $("cands").lastElementChild?.querySelector("[data-f=navn]")?.focus(); };
+$("manual").onclick = () => {
+  track("manuell"); addCand({ navn: "", on: true }); $("cands").lastElementChild?.querySelector("[data-f=navn]")?.focus(); };
 
 function authHeaders() {
   return {
@@ -187,6 +194,7 @@ function authHeaders() {
 }
 
 async function identifyCanvas(canvas) {
+  const t0 = performance.now();
   const res = await fetch("api/identify", {
     method: "POST",
     headers: authHeaders(),
@@ -195,6 +203,7 @@ async function identifyCanvas(canvas) {
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) { const e = new Error("auth"); e.auth = true; throw e; }
   if (!res.ok) throw new Error(data.error || "Gjenkjenningen feilet.");
+  track("bilde_gjenkjent", { modus: getMode(), funnet: (data.gjenstander || []).length, ms: Math.round(performance.now() - t0) });
   return data.gjenstander || [];
 }
 
@@ -282,6 +291,7 @@ $("saveSel").onclick = async () => {
     catch { break; }
   }
   items = [...added, ...items];
+  if (saved) track("lagret", { antall: saved, rom: !!room });
   if (room) rememberRoom(room);
   render(); renderCands();
   st(saved === sel.length ? `${saved} ${saved === 1 ? "eiendel" : "eiendeler"} lagret.` : `Lagret ${saved} av ${sel.length}. Prøv igjen for resten.`, saved !== sel.length);
@@ -438,12 +448,13 @@ $("list").addEventListener("submit", async (e) => {
     if (store !== localStore) delete upd.kvittering; // hentes ved behov
     Object.assign(it, upd); if (store !== localStore) delete it.kvittering;
     if (upd.rom) rememberRoom(upd.rom);
-    editing = null; pendingRec = undefined; render(); st("Endringene er lagret.");
+    editing = null; pendingRec = undefined; render(); st("Endringene er lagret."); track("endret");
   } catch { btn.disabled = false; st("Fikk ikke lagret. Prøv igjen.", true); }
 });
 
 // Forsikringsrapport: en utskriftsvennlig side som lagres som PDF fra utskriftsdialogen.
 $("report").onclick = () => {
+  track("rapport");
   const groups = {};
   for (const i of items) (groups[i.rom || "Uten rom"] ||= []).push(i);
   const tot = items.reduce((s, i) => s + (i.verdi || 0), 0);
@@ -464,6 +475,7 @@ ${groups[r].map((i) => `<tr><td>${i.bilde?.startsWith("data:image/") ? `<img alt
 $("q").oninput = render; $("fc").onchange = render;
 
 $("csv").onclick = () => {
+  track("csv");
   const h = ["Navn","Kategori","Merke/modell","Tilstand","Rom","Kjøpsår","Verdi (kr)","Beskrivelse","Lagret","Til utlån","Garanti til","Kvittering"];
   const rows = items.map((i) => [i.navn, i.kategori, i.merke, i.tilstand, i.rom, i.aar || "", i.verdi, i.beskrivelse, (i.lagret || "").slice(0, 10), i.utlan ? "Ja" : "", i.garanti_til || "", hasRec(i) ? "Ja" : ""]);
   const csv = "﻿" + [h, ...rows].map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(";")).join("\n");
@@ -583,6 +595,7 @@ $("pushOn").onclick = async () => {
     const key = Uint8Array.from(atob(vapidKey.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
     const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
     await store.savePush(sub);
+    track("varsler_paa");
   } catch { $("pushTxt").textContent = "Fikk ikke slått på varsler. Prøv igjen."; return; }
   updatePushBox();
 };
@@ -594,12 +607,14 @@ $("tabLan").onclick = async (e) => {
   try {
     if (b.dataset.ans) {
       await store.answerLoan(b.dataset.id, b.dataset.ans);
+      track("laan_svar", { status: b.dataset.ans });
       if (b.dataset.ans !== "levert") notifyLoan(b.dataset.id);
     } else if (b.dataset.cancel) await store.cancelLoan(b.dataset.cancel);
     else {
       // «Spør igjen» etter avslag: det gamle avslaget blir liggende, det sendes bare en ny forespørsel.
       const til = [...$("tabLan").querySelectorAll("[data-due]")].find((x) => x.dataset.due === b.dataset.req)?.value;
       notifyLoan(await store.requestLoan(avail.find((i) => i.id === b.dataset.req), til));
+      track("laan_forespurt", { dato: !!til });
     }
   } catch (err) {
     $("lanSt").textContent = /duplicate|unique/i.test(err?.message || "") ? "Den er allerede forespurt eller utlånt." : "Det gikk ikke. Prøv igjen.";
@@ -616,7 +631,7 @@ async function updateAccount() {
     ? `Innlogget som ${session.user.email}.`
     : "Logg inn for å lagre listen på brukeren din, så finner du den igjen på alle enheter og kan låne med husstanden.";
   $("who").textContent = session ? session.user.email.split("@")[0] : "";
-  loadHousehold();
+  loadHousehold(); loadConsent(); loadAdmin();
   $("migrate").hidden = true;
   if (session) {
     const local = await localStore.all().catch(() => []);
@@ -643,7 +658,7 @@ $("hhForm").onsubmit = async (e) => {
   $("hhSt").textContent = error
     ? (/duplicate|unique/i.test(error.message) ? "Den e-posten er allerede med." : "Fikk ikke invitert. Sjekk e-posten og prøv igjen.")
     : `${email} er lagt til. Be dem åpne appen og opprette konto med den e-posten.`;
-  if (!error) $("hhEmail").value = "";
+  if (!error) { $("hhEmail").value = ""; track("invitert"); }
   loadHousehold();
 };
 $("hhList").onclick = async (e) => {
@@ -651,6 +666,73 @@ $("hhList").onclick = async (e) => {
   if (!b.dataset.c) { b.dataset.c = 1; b.textContent = "Bekreft"; return; }
   await sb.from("husstand").delete().eq("email", b.dataset.rm);
   loadHousehold();
+};
+
+// --- Samtykke og personvern ---
+let samtykke = null;
+async function loadConsent() {
+  $("pvBox").hidden = !session;
+  if (!session) return;
+  const { data } = await sb.from("samtykke").select("vilkaar,deling").maybeSingle();
+  samtykke = data;
+  $("pvDeling").checked = !!data?.deling;
+  if (!data?.vilkaar) { $("cVilkaar").checked = false; $("cDeling").checked = false; $("cOk").disabled = true; $("consent").hidden = false; }
+}
+$("cVilkaar").onchange = () => { $("cOk").disabled = !$("cVilkaar").checked; };
+$("cOk").onclick = async () => {
+  const row = { user_id: session.user.id, vilkaar: true, deling: $("cDeling").checked, oppdatert: new Date().toISOString() };
+  const { error } = await sb.from("samtykke").upsert(row);
+  if (error) return st("Fikk ikke lagret valget. Prøv igjen.", true);
+  samtykke = row; $("pvDeling").checked = row.deling; $("consent").hidden = true;
+  track("samtykke", { deling: row.deling });
+};
+$("pvDeling").onchange = async () => {
+  const deling = $("pvDeling").checked;
+  const { error } = await sb.from("samtykke").upsert({ user_id: session.user.id, vilkaar: true, deling, oppdatert: new Date().toISOString() });
+  if (error) { $("pvDeling").checked = !deling; return st("Fikk ikke lagret valget.", true); }
+  st(deling ? "Takk! Du bidrar nå med anonymisert statistikk." : "Du bidrar ikke lenger med statistikk.");
+};
+$("delMe").onclick = async () => {
+  const b = $("delMe");
+  if (!b.dataset.c) { b.dataset.c = 1; b.textContent = "Trykk igjen for å slette alt for godt"; return; }
+  b.disabled = true;
+  const { error } = await sb.rpc("slett_meg");
+  if (error) { b.disabled = false; return st("Sletting feilet. Prøv igjen.", true); }
+  await sb.auth.signOut().catch(() => {});
+  st("Kontoen og alle dataene dine er slettet.");
+  b.disabled = false; delete b.dataset.c; b.textContent = "Slett kontoen og alle data";
+};
+
+// --- Innsikt for admin ---
+let adRows = [];
+async function loadAdmin() {
+  $("adminBox").hidden = true;
+  if (!session) return;
+  const { data: ok } = await sb.rpc("er_admin");
+  if (ok !== true) return;
+  $("adminBox").hidden = false;
+  const [k, u] = await Promise.all([sb.rpc("nokkeltall"), sb.rpc("bruk")]);
+  const n = k.data?.[0];
+  if (n) $("adKpi").innerHTML = `<div><b>${n.brukere}</b><span>brukere</span></div><div><b>${n.med_deling}</b><span>deler statistikk</span></div><div><b>${n.eiendeler}</b><span>eiendeler</span></div><div><b>${kr(n.samlet_verdi)}</b><span>samlet verdi</span></div>`;
+  $("adUse").innerHTML = `<tr><th>Dag</th><th>Hendelse</th><th class="r">Antall</th><th class="r">Økter</th></tr>` + (u.data || []).map((r) => `<tr><td>${esc(r.dag)}</td><td>${esc(r.hendelse)}</td><td class="r">${r.antall}</td><td class="r">${r.okter}</td></tr>`).join("");
+  loadInsight();
+}
+async function loadInsight() {
+  const { data, error } = await sb.rpc("innsikt", { gruppering: $("adGrp").value });
+  adRows = error ? [] : data || [];
+  $("adTbl").innerHTML = `<tr><th>Gruppe</th><th class="r">Brukere</th><th class="r">Antall</th><th class="r">Snitt</th><th class="r">Median</th><th class="r">Kjøpsår</th><th class="r">Til utlån</th></tr>` +
+    (adRows.length ? adRows.map((r) => `<tr><td>${esc(r.gruppe)}</td><td class="r">${r.brukere}</td><td class="r">${r.antall}</td><td class="r">${kr(r.snittverdi)}</td><td class="r">${kr(r.medianverdi)}</td><td class="r">${r.snitt_kjopsaar ?? ""}</td><td class="r">${r.andel_til_utlan} %</td></tr>`).join("")
+      : `<tr><td colspan="7" class="meta">Ingen grupper med minst 5 brukere som deler ennå.</td></tr>`);
+}
+$("adGrp").onchange = loadInsight;
+$("adCsv").onclick = () => {
+  const h = ["Gruppe", "Brukere", "Antall", "Snittverdi", "Medianverdi", "Snitt kjøpsår", "Andel til utlån (%)"];
+  const rows = adRows.map((r) => [r.gruppe, r.brukere, r.antall, r.snittverdi, r.medianverdi, r.snitt_kjopsaar ?? "", r.andel_til_utlan]);
+  const csv = "\ufeff" + [h, ...rows].map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(";")).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  a.download = `innsikt-${$("adGrp").value}-${new Date().toLocaleDateString("sv")}.csv`;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
 
 // --- Introduksjon første gang ---
@@ -707,6 +789,7 @@ async function start() {
     }
   } catch { /* uten nett eller uten Supabase: bruk lokal lagring */ }
   await load();
+  track("app_aapnet", { innlogget: !!session, hjemskjerm: matchMedia?.("(display-mode: standalone)")?.matches || !!navigator.standalone });
   if (new URLSearchParams(location.search).get("tab") === "lan") showTab("lan");
 }
 start();

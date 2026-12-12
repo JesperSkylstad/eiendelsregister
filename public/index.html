@@ -140,6 +140,11 @@ ul.grid li.ed,ul.grid li.empty{grid-column:1/-1}
 .acct h3{margin:0 0 4px;font:600 16px Inter,sans-serif}
 .chk{display:flex!important;align-items:center;gap:10px;font-size:15px;color:var(--ink)}.edf .chk input{width:22px;height:22px;accent-color:var(--acc)}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:12px;background:var(--card);margin-bottom:6px}.seg button{border:0;background:none;min-height:40px}.seg button[aria-pressed=true]{background:var(--bg);color:var(--acc2);box-shadow:0 1px 4px rgb(0 0 0/.15)}
+.danger{border-color:#b3261e;color:#b3261e}
+.lnkbtn{display:inline-flex;align-items:center;text-decoration:none}
+.introbox.left{text-align:left}.introbox .chk{margin:10px 0}
+.sum.small b{font-size:22px}
+.tblw{overflow-x:auto;margin-top:8px}.tbl{border-collapse:collapse;width:100%;font-size:13px}.tbl th,.tbl td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--rule);white-space:nowrap}.tbl td.r,.tbl th.r{text-align:right}
 .intro{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:16px;background:rgb(0 0 0/.55)}
 .introbox{width:min(440px,100%);border-radius:18px;background:var(--bg);padding:28px 22px 18px;text-align:center}
 .introbox svg{width:72px;height:72px;fill:none;stroke:var(--acc2);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
@@ -222,7 +227,23 @@ ul.grid li.ed,ul.grid li.empty{grid-column:1/-1}
 <h3>Eksport</h3>
 <div class="row" style="margin:6px 0 0"><button id="report" class="p">Forsikringsrapport (PDF)</button><button id="csv">Last ned CSV</button></div>
 </div>
-<div class="row"><button id="introAgain">Vis introduksjonen</button></div>
+<div class="acct" id="pvBox" hidden>
+<h3>Personvern</h3>
+<label class="chk"><input type="checkbox" id="pvDeling"> Bidra med anonymisert statistikk om eiendelene mine</label>
+<p class="note">Bare samlede tall, for eksempel snittverdi per kategori, aldri hva akkurat du eier. <a href="personvern.html">Les personvernerklæringen</a>.</p>
+<div class="row" style="margin:10px 0 0"><button id="delMe" class="danger">Slett kontoen og alle data</button></div>
+</div>
+<div class="acct" id="adminBox" hidden>
+<h3>Innsikt (bare for deg)</h3>
+<div class="sum small" id="adKpi"></div>
+<label>Grupper etter<select id="adGrp"><option value="kategori">Kategori</option><option value="merke">Merke</option><option value="tilstand">Tilstand</option></select></label>
+<p class="note">Bare brukere som har sagt ja, og bare grupper med minst 5 ulike brukere.</p>
+<div class="tblw"><table class="tbl" id="adTbl"></table></div>
+<div class="row" style="margin:8px 0 0"><button id="adCsv">Last ned innsikt (CSV)</button></div>
+<h3 style="margin-top:16px">Bruk siste 30 dager</h3>
+<div class="tblw"><table class="tbl" id="adUse"></table></div>
+</div>
+<div class="row"><button id="introAgain">Vis introduksjonen</button><a class="btn lnkbtn" href="personvern.html">Personvern</a></div>
 </section>
 </main>
 
@@ -235,6 +256,16 @@ ul.grid li.ed,ul.grid li.empty{grid-column:1/-1}
 <button data-v="addv"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Legg til</button>
 <button data-v="meg"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Meg</button>
 </nav>
+
+<div class="intro" id="consent" hidden role="dialog" aria-modal="true" aria-labelledby="cT">
+<div class="introbox left">
+<h2 id="cT">Før du fortsetter</h2>
+<p>Vi lagrer eiendelene dine på brukeren din, så du finner dem igjen på alle enheter. <a href="personvern.html" target="_blank">Les personvernerklæringen</a>.</p>
+<label class="chk"><input type="checkbox" id="cVilkaar"> Jeg godtar personvernerklæringen</label>
+<label class="chk"><input type="checkbox" id="cDeling"> Bidra med anonymisert statistikk om eiendelene mine (valgfritt). Bare samlede tall, aldri hva akkurat du eier.</label>
+<div class="row"><button id="cOk" class="p" disabled>Fortsett</button></div>
+</div>
+</div>
 
 <div class="intro" id="intro" hidden role="dialog" aria-modal="true" aria-labelledby="introT">
 <div class="introbox">
