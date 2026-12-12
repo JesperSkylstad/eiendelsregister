@@ -3,9 +3,7 @@ const CONDS = ["Ny","Som ny","Pent brukt","Brukt","Slitt"];
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 const kr = (n) => new Intl.NumberFormat("nb-NO", { maximumFractionDigits: 0 }).format(n || 0) + " kr";
-const EMPTY_DROP = $("dropIn").innerHTML;
 
-$("f_cat").innerHTML = CATS.map((c) => `<option>${c}</option>`).join("");
 $("fc").innerHTML += CATS.map((c) => `<option>${c}</option>`).join("");
 
 // --- Lokal lagring i IndexedDB (brukes når du ikke er logget inn) ---
@@ -42,111 +40,201 @@ const cloudStore = (sb) => ({
 });
 
 let sb = null, session = null, store = localStore;
-let img = null, thumb = null, items = [];
+let items = [];
 const PW_KEY = "eiendeler-passord";
 const getPw = () => { try { return localStorage.getItem(PW_KEY) || ""; } catch { return ""; } };
 $("pw").onsubmit = (e) => {
   e.preventDefault();
   try { localStorage.setItem(PW_KEY, $("pw_in").value); } catch {}
   $("pw").hidden = true; $("pw_in").value = "";
-  st(img ? "Passord lagret. Trykk «Gjenkjenn med KI» igjen." : "Passord lagret.");
+  st("Passord lagret. Ta bildet på nytt for å gjenkjenne.");
 };
 const st = (t, e) => { $("st").textContent = t; $("st").className = "status" + (e ? " err" : ""); };
+const opts = (list, sel) => list.map((c) => `<option${c === sel ? " selected" : ""}>${esc(c)}</option>`).join("");
 
-function scale(file, max, q) {
+// Bilder skaleres til maks 1092 px, så Claude ser dem i samme størrelse og rammene stemmer.
+const MAX_EDGE = 1092;
+function loadImage(file) {
   return new Promise((res, rej) => {
     const u = URL.createObjectURL(file);
     const im = new Image();
     im.onload = () => {
-      const r = Math.min(1, max / Math.max(im.width, im.height));
+      const r = Math.min(1, MAX_EDGE / Math.max(im.width, im.height));
       const c = document.createElement("canvas");
       c.width = Math.round(im.width * r); c.height = Math.round(im.height * r);
       c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
       URL.revokeObjectURL(u);
-      res(c.toDataURL("image/jpeg", q));
+      res(c);
     };
-    im.onerror = rej;
+    im.onerror = () => { URL.revokeObjectURL(u); rej(new Error("bilde")); };
     im.src = u;
   });
 }
 
-async function pick(file) {
-  if (!file || !file.type.startsWith("image/")) { st("Velg en bildefil.", 1); return; }
-  try {
-    img = await scale(file, 1280, 0.85);
-    thumb = await scale(file, 240, 0.7);
-    $("dropIn").innerHTML = `<img alt="Valgt bilde" src="${img}">`;
-    $("go").disabled = false;
-    st("Bildet er klart. Trykk «Gjenkjenn med KI».");
-  } catch { st("Klarte ikke å lese bildet.", 1); }
+// Lager et lite utklipp rundt gjenstanden (eller hele bildet uten ramme).
+function crop(canvas, b) {
+  let x = 0, y = 0, w = canvas.width, h = canvas.height;
+  if (b) {
+    const px = (b.x2 - b.x1) * 0.08, py = (b.y2 - b.y1) * 0.08;
+    x = Math.max(0, b.x1 - px); y = Math.max(0, b.y1 - py);
+    w = Math.min(canvas.width, b.x2 + px) - x; h = Math.min(canvas.height, b.y2 + py) - y;
+  }
+  const r = Math.min(1, 240 / Math.max(w, h));
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(w * r)); c.height = Math.max(1, Math.round(h * r));
+  c.getContext("2d").drawImage(canvas, x, y, w, h, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.7);
 }
 
-function reset() {
-  img = thumb = null;
-  $("file").value = ""; $("fm").hidden = true; $("fm").reset();
-  $("go").disabled = true; st(""); $("dropIn").innerHTML = EMPTY_DROP;
+// --- Kandidater: det som er funnet og venter på å bli valgt ---
+let cands = [];
+let busy = 0;
+const newId = () => crypto.randomUUID();
+
+function addCand(c) { cands.push({ id: newId(), on: true, antall: 1, verdi: 0, kategori: "Annet", tilstand: "Brukt", ...c }); renderCands(); }
+
+function renderCands() {
+  $("found").hidden = cands.length === 0;
+  const n = cands.filter((c) => c.on).length;
+  $("fcount").textContent = `Fant ${cands.length} ting`;
+  $("saveSel").textContent = n ? `Lagre ${n} valgte` : "Velg noe å lagre";
+  $("saveSel").disabled = n === 0;
+  $("selAll").textContent = n === cands.length ? "Velg ingen" : "Velg alle";
+  $("cands").innerHTML = cands.map((c) => `<li class="cand${c.on ? "" : " off"}" data-id="${c.id}">
+<input type="checkbox" data-f="on" ${c.on ? "checked" : ""} aria-label="Ta med ${esc(c.navn)}">
+${c.bilde ? `<img alt="" src="${esc(c.bilde)}">` : `<div class="ph"></div>`}
+<div class="fl">
+<input class="nm2" data-f="navn" value="${esc(c.navn)}" placeholder="Hva er det?" aria-label="Navn">
+<select data-f="kategori" aria-label="Kategori">${opts(CATS, c.kategori)}</select>
+<input data-f="verdi" type="number" min="0" step="1" inputmode="numeric" value="${c.verdi || ""}" placeholder="kr" aria-label="Verdi i kr">
+${c.sikkerhet != null && c.sikkerhet < 0.5 ? `<span class="why">Usikker gjenkjenning, sjekk navnet</span>` : ""}
+<details><summary>Flere detaljer</summary><div class="fl">
+<input data-f="merke" value="${esc(c.merke)}" placeholder="Merke og modell" aria-label="Merke og modell">
+<input data-f="antall" type="number" min="1" step="1" inputmode="numeric" value="${c.antall}" aria-label="Antall">
+<select data-f="tilstand" aria-label="Tilstand">${opts(CONDS, c.tilstand)}</select>
+<input data-f="aar" type="number" min="1900" max="2100" inputmode="numeric" value="${c.aar || ""}" placeholder="Kjøpsår" aria-label="Kjøpsår">
+<input data-f="rom" value="${esc(c.rom)}" placeholder="Rom (ellers «Rom for alle»)" aria-label="Rom" style="grid-column:1/-1">
+<textarea data-f="beskrivelse" placeholder="Beskrivelse" aria-label="Beskrivelse" style="grid-column:1/-1">${esc(c.beskrivelse)}</textarea>
+</div></details></div></li>`).join("");
 }
 
-function showForm(r) {
-  $("fm").hidden = false;
-  $("f_name").value = r.navn || "";
-  $("f_cat").value = CATS.includes(r.kategori) ? r.kategori : "Annet";
-  $("f_brand").value = [r.merke, r.modell].filter(Boolean).join(" ");
-  $("f_value").value = r.verdi_nok ? Math.round(r.verdi_nok) : "";
-  $("f_cond").value = CONDS.includes(r.tilstand) ? r.tilstand : "Brukt";
-  $("f_desc").value = r.beskrivelse || "";
-  $("conf").textContent = r.sikkerhet != null
-    ? `KI-sikkerhet: ${Math.round(r.sikkerhet * 100)} %. Verdien er et grovt anslag for brukt pris i Norge. Sjekk og rett før du lagrer.`
-    : "";
+// Endringer i et felt oppdaterer kandidaten uten å tegne listen på nytt (så fokus ikke forsvinner).
+$("cands").addEventListener("input", (e) => {
+  const li = e.target.closest(".cand"); const f = e.target.dataset.f;
+  if (!li || !f) return;
+  const c = cands.find((x) => x.id === li.dataset.id);
+  if (f === "on") { c.on = e.target.checked; li.classList.toggle("off", !c.on); renderCandsHeader(); return; }
+  c[f] = ["verdi", "antall", "aar"].includes(f) ? (e.target.value === "" ? null : +e.target.value) : e.target.value;
+});
+function renderCandsHeader() {
+  const n = cands.filter((c) => c.on).length;
+  $("saveSel").textContent = n ? `Lagre ${n} valgte` : "Velg noe å lagre";
+  $("saveSel").disabled = n === 0;
+  $("selAll").textContent = n === cands.length ? "Velg ingen" : "Velg alle";
+}
+$("selAll").onclick = () => { const all = cands.every((c) => c.on); cands.forEach((c) => c.on = !all); renderCands(); };
+$("discard").onclick = () => { cands = []; renderCands(); st(""); };
+$("manual").onclick = () => { addCand({ navn: "", on: true }); $("cands").lastElementChild?.querySelector("[data-f=navn]")?.focus(); };
+
+async function identifyCanvas(canvas) {
+  const res = await fetch("api/identify", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-app-password": encodeURIComponent(getPw()),
+      ...(session && { authorization: `Bearer ${session.access_token}` }),
+    },
+    body: JSON.stringify({ image: canvas.toDataURL("image/jpeg", 0.85).split(",")[1], mediaType: "image/jpeg", width: canvas.width, height: canvas.height }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) { const e = new Error("auth"); e.auth = true; throw e; }
+  if (!res.ok) throw new Error(data.error || "Gjenkjenningen feilet.");
+  return data.gjenstander || [];
+}
+
+async function handleFiles(files) {
+  files = [...files].filter((f) => f.type.startsWith("image/"));
+  if (!files.length) return;
+  busy += files.length;
+  let done = 0, found = 0, failed = 0;
+  const show = () => st(busy > 0 ? `Ser etter ting i ${files.length > 1 ? `bilde ${done + 1} av ${files.length}` : "bildet"} …` : "");
+  show();
+  for (const file of files) {
+    let canvas;
+    try { canvas = await loadImage(file); } catch { failed++; done++; busy--; continue; }
+    try {
+      const list = await identifyCanvas(canvas);
+      if (!list.length) addCand({ navn: "", bilde: crop(canvas), sikkerhet: 0 });
+      for (const g of list) {
+        addCand({
+          navn: g.navn, antall: g.antall || 1, kategori: g.kategori, tilstand: g.tilstand,
+          merke: [g.merke, g.modell].filter(Boolean).join(" "), verdi: g.verdi_nok, beskrivelse: g.beskrivelse,
+          sikkerhet: g.sikkerhet, on: g.sikkerhet >= 0.4, bilde: crop(canvas, g.boks),
+        });
+        found++;
+      }
+    } catch (e) {
+      failed++;
+      addCand({ navn: "", bilde: crop(canvas) });
+      if (e.auth) {
+        busy -= files.length - done; done = files.length;
+        if (sb && !session) { st("Logg inn først (under «Mine eiendeler»), så kan du prøve igjen.", 1); $("l_email").focus(); }
+        else { $("pw").hidden = false; $("pw_in").focus(); st("Skriv inn passordet for appen først.", 1); }
+        return;
+      }
+    }
+    done++; busy--; show();
+  }
+  if (failed && !found) st((navigator.onLine ? "Gjenkjenningen feilet." : "Du er frakoblet.") + " Bildet ligger under, så du kan fylle inn selv.", 1);
+  else st(found ? `Fant ${found} ting. Fjern haken på det du ikke vil ha med, og trykk «Lagre».` : "Fant ingen tydelige eiendeler. Fyll inn selv eller prøv et nytt bilde.");
+  $("found").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 $("drop").onclick = () => $("file").click();
 $("drop").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } };
-$("file").onchange = (e) => pick(e.target.files[0]);
+$("cam").onclick = () => $("camfile").click();
+$("file").onchange = (e) => { handleFiles(e.target.files); e.target.value = ""; };
+$("camfile").onchange = (e) => { handleFiles(e.target.files); e.target.value = ""; };
 $("drop").ondragover = (e) => { e.preventDefault(); $("drop").classList.add("over"); };
 $("drop").ondragleave = () => $("drop").classList.remove("over");
-$("drop").ondrop = (e) => { e.preventDefault(); $("drop").classList.remove("over"); pick(e.dataTransfer.files[0]); };
-$("reset").onclick = reset;
+$("drop").ondrop = (e) => { e.preventDefault(); $("drop").classList.remove("over"); handleFiles(e.dataTransfer.files); };
 
-$("go").onclick = async () => {
-  if (!img) return;
-  $("go").disabled = true; st("Analyserer bildet …");
-  try {
-    const res = await fetch("api/identify", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-app-password": encodeURIComponent(getPw()),
-        ...(session && { authorization: `Bearer ${session.access_token}` }),
-      },
-      body: JSON.stringify({ image: img.split(",")[1], mediaType: "image/jpeg" }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.status === 401) {
-      if (sb && !session) { st("Logg inn først (under «Mine eiendeler»).", 1); $("l_email").focus(); return; }
-      $("pw").hidden = false; $("pw_in").focus(); st("Skriv inn passordet for appen først.", 1); return;
-    }
-    if (!res.ok) throw new Error(data.error || "Gjenkjenningen feilet.");
-    showForm(data); st("Forslag klart. Sjekk feltene og lagre.");
-  } catch (e) {
-    st((navigator.onLine ? e.message : "Du er frakoblet.") + " Du kan fylle inn feltene selv.", 1);
-    showForm({});
-  } finally { $("go").disabled = !img; }
+$("saveSel").onclick = async () => {
+  const room = $("roomAll").value.trim();
+  const sel = cands.filter((c) => c.on);
+  if (!sel.length) return;
+  $("saveSel").disabled = true;
+  let saved = 0;
+  const added = [];
+  const now = Date.now();
+  for (const [i, c] of sel.entries()) {
+    const antall = Math.max(1, c.antall || 1);
+    const it = {
+      id: newId(),
+      navn: ((c.navn || "").trim() || "Uten navn") + (antall > 1 ? ` (${antall} stk)` : ""),
+      kategori: c.kategori, merke: (c.merke || "").trim(), verdi: Math.round((c.verdi || 0) * antall),
+      tilstand: c.tilstand, rom: (c.rom || "").trim() || room, aar: c.aar || null,
+      beskrivelse: (c.beskrivelse || "").trim(), bilde: c.bilde || "",
+      lagret: new Date(now - i).toISOString(),
+    };
+    try { await store.put(it); added.push(it); cands = cands.filter((x) => x !== c); saved++; }
+    catch { break; }
+  }
+  items = [...added, ...items];
+  if (room) rememberRoom(room);
+  render(); renderCands();
+  st(saved === sel.length ? `${saved} ${saved === 1 ? "eiendel" : "eiendeler"} lagret.` : `Lagret ${saved} av ${sel.length}. Prøv igjen for resten.`, saved !== sel.length);
 };
 
-$("fm").onsubmit = async (e) => {
-  e.preventDefault();
-  const it = {
-    id: crypto.randomUUID(),
-    navn: $("f_name").value.trim(), kategori: $("f_cat").value, merke: $("f_brand").value.trim(),
-    verdi: +$("f_value").value || 0, tilstand: $("f_cond").value, rom: $("f_room").value.trim(),
-    aar: +$("f_year").value || null, beskrivelse: $("f_desc").value.trim(),
-    bilde: thumb || "", lagret: new Date().toISOString(),
-  };
-  if (!it.navn) return;
-  try { await store.put(it); items.unshift(it); render(); reset(); st(`«${it.navn}» er lagret.`); }
-  catch { st("Kunne ikke lagre. Prøv igjen.", 1); }
-};
+// Husker rom du har brukt, så de kan velges raskt neste gang.
+const ROOMS_KEY = "eiendeler-rom";
+const getRooms = () => { try { return JSON.parse(localStorage.getItem(ROOMS_KEY) || "[]"); } catch { return []; } };
+function rememberRoom(r) { const list = [r, ...getRooms().filter((x) => x !== r)].slice(0, 12); try { localStorage.setItem(ROOMS_KEY, JSON.stringify(list)); } catch {} fillRooms(); }
+function fillRooms() {
+  const fromItems = items.map((i) => i.rom).filter(Boolean);
+  const all = [...new Set([...getRooms(), ...fromItems])].slice(0, 20);
+  $("rooms").innerHTML = all.map((r) => `<option value="${esc(r)}">`).join("");
+}
 
 function render() {
   const q = $("q").value.toLowerCase(), fc = $("fc").value;
@@ -191,6 +279,7 @@ async function load() {
     $("where").textContent = "Fikk ikke hentet listen. Sjekk nettet og prøv igjen.";
   }
   render();
+  fillRooms();
   updateAccount();
 }
 

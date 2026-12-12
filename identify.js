@@ -9,10 +9,13 @@ export const CONDITIONS = ["Ny", "Som ny", "Pent brukt", "Brukt", "Slitt"];
 const MEDIA_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
-const SCHEMA = {
+export const MAX_ITEMS = 30;
+
+const ITEM = {
   type: "object",
   properties: {
     navn: { type: "string" },
+    antall: { type: "integer" },
     kategori: { type: "string", enum: CATEGORIES },
     merke: { type: ["string", "null"] },
     modell: { type: ["string", "null"] },
@@ -20,23 +23,45 @@ const SCHEMA = {
     verdi_nok: { type: "integer" },
     beskrivelse: { type: "string" },
     sikkerhet: { type: "number" },
+    boks: {
+      type: "object",
+      properties: { x1: { type: "integer" }, y1: { type: "integer" }, x2: { type: "integer" }, y2: { type: "integer" } },
+      required: ["x1", "y1", "x2", "y2"],
+      additionalProperties: false,
+    },
   },
-  required: ["navn", "kategori", "merke", "modell", "tilstand", "verdi_nok", "beskrivelse", "sikkerhet"],
+  required: ["navn", "antall", "kategori", "merke", "modell", "tilstand", "verdi_nok", "beskrivelse", "sikkerhet", "boks"],
   additionalProperties: false,
 };
 
-const PROMPT = `Du hjelper en person i Norge med å registrere eiendeler for forsikring og oversikt.
-Se på bildet og identifiser hovedgjenstanden.
-- navn: kort norsk navn
+const SCHEMA = {
+  type: "object",
+  properties: { gjenstander: { type: "array", items: ITEM } },
+  required: ["gjenstander"],
+  additionalProperties: false,
+};
+
+function prompt(width, height) {
+  const size = width && height ? `Bildet er ${width} x ${height} piksler. ` : "";
+  return `Du hjelper en person i Norge med å registrere eiendeler for forsikring og oversikt.
+Finn ALLE eiendeler i bildet som er verdt å registrere: møbler, elektronikk, hvitevarer, verktøy, kunst, instrumenter, sportsutstyr og lignende.
+Ta ikke med vegger, gulv, vinduer, dører, fastmonterte ting, mat eller ting med svært lav verdi (kabler, papir, småting under 100 kr), med mindre det er det eneste i bildet.
+Like ting som står sammen (f.eks. fire like stoler) blir én oppføring med antall. Maks ${MAX_ITEMS} oppføringer, viktigst og mest verdifullt først.
+For hver gjenstand:
+- navn: kort norsk navn uten antall
+- antall: hvor mange like det er
 - merke og modell hvis du kan se eller med rimelig sikkerhet kjenne dem igjen, ellers null
-- verdi_nok: anslått bruktverdi i norske kroner i dag
-- beskrivelse: 1-2 setninger på norsk med kjennetegn som farge, materiale og størrelse
+- verdi_nok: anslått bruktverdi i norske kroner per stykk i dag
+- beskrivelse: én setning på norsk med kjennetegn som farge, materiale og størrelse
 - sikkerhet: tall mellom 0 og 1 for hvor sikker identifiseringen er
-Hvis du ikke ser noen tydelig gjenstand, sett sikkerhet lavt og forklar det i beskrivelse.`;
+- boks: rammen rundt gjenstanden i absolutte piksler i bildet, x1,y1 øverst til venstre og x2,y2 nederst til høyre. ${size}
+Finner du ingen eiendeler, returner en tom liste.`;
+}
 
 export class InputError extends Error {}
 
-export function validateImage({ image, mediaType }) {
+export function validateImage({ image, mediaType, width, height }) {
+  for (const v of [width, height]) if (v != null && !(Number.isInteger(v) && v > 0 && v <= 10000)) throw new InputError("Ugyldig bildestørrelse.");
   if (typeof image !== "string" || image.length === 0) throw new InputError("Mangler bilde.");
   if (!MEDIA_TYPES.includes(mediaType)) throw new InputError("Bildeformatet støttes ikke.");
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(image)) throw new InputError("Bildet er ikke gyldig base64.");
@@ -54,7 +79,7 @@ export const DEFAULT_MODEL = "claude-haiku-5-5";
 // Server-side fallback ved avslag finnes for disse, ikke for Haiku.
 const FALLBACK_MODELS = ["claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-fable-5-1"];
 
-export function requestParams({ image, mediaType }, model = process.env.CLAUDE_MODEL || DEFAULT_MODEL) {
+export function requestParams({ image, mediaType, width, height }, model = process.env.CLAUDE_MODEL || DEFAULT_MODEL) {
   const params = {
     model,
     max_tokens: 16000,
@@ -66,7 +91,7 @@ export function requestParams({ image, mediaType }, model = process.env.CLAUDE_M
       role: "user",
       content: [
         { type: "image", source: { type: "base64", media_type: mediaType, data: image } },
-        { type: "text", text: PROMPT },
+        { type: "text", text: prompt(width, height) },
       ],
     }],
   };
@@ -87,8 +112,28 @@ export async function identify(input, anthropic = getClient()) {
     throw err;
   }
   const text = response.content.filter((b) => b.type === "text").map((b) => b.text).join("");
-  const result = JSON.parse(text);
-  result.sikkerhet = Math.min(1, Math.max(0, Number(result.sikkerhet) || 0));
-  result.verdi_nok = Math.max(0, Math.round(Number(result.verdi_nok) || 0));
-  return result;
+  return { gjenstander: normalize(JSON.parse(text), input) };
+}
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.round(Number(v) || 0)));
+
+export function normalize(result, { width, height } = {}) {
+  const list = Array.isArray(result?.gjenstander) ? result.gjenstander : [];
+  return list.slice(0, MAX_ITEMS).map((g) => {
+    const out = {
+      ...g,
+      antall: Math.max(1, clamp(g.antall, 1, 999)),
+      verdi_nok: Math.max(0, Math.round(Number(g.verdi_nok) || 0)),
+      sikkerhet: Math.min(1, Math.max(0, Number(g.sikkerhet) || 0)),
+      kategori: CATEGORIES.includes(g.kategori) ? g.kategori : "Annet",
+      tilstand: CONDITIONS.includes(g.tilstand) ? g.tilstand : "Brukt",
+    };
+    const b = g.boks;
+    if (b && width && height) {
+      const x1 = clamp(Math.min(b.x1, b.x2), 0, width), x2 = clamp(Math.max(b.x1, b.x2), 0, width);
+      const y1 = clamp(Math.min(b.y1, b.y2), 0, height), y2 = clamp(Math.max(b.y1, b.y2), 0, height);
+      out.boks = x2 - x1 >= 4 && y2 - y1 >= 4 ? { x1, y1, x2, y2 } : null;
+    } else out.boks = null;
+    return out;
+  });
 }
