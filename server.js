@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { identify, estimate, InputError } from "./identify.js";
 import { vapidKeys, createNotifier } from "./push.js";
+import { createJobs } from "./bakgrunn.js";
 import { selger as selgerFraEnv, omSide, salgsbetingelser, personvern } from "./sider.js";
 import { packages, vippsConfig, vippsClient, newReference, REF } from "./vipps.js";
 
@@ -88,6 +89,7 @@ export function createApp({
   vipps = vippsConfig() && vippsClient(vippsConfig()),
   fetchFn = fetch,
   selger = selgerFraEnv(),
+  bakgrunn = true,
 } = {}) {
   const sbBase = (supabase.url || "").replace(/\/$/, "");
   // Kall mot Supabase som brukeren selv (radtilgang gjelder) eller som server (service-nøkkel).
@@ -102,6 +104,7 @@ export function createApp({
     return r.status === 204 ? null : r.json().catch(() => null);
   };
   // Med kreditt på betaler alle innloggede likt: saldo, trekk per bilde og påfylling.
+  const jobs = bakgrunn && sbBase && serviceKey ? createJobs({ sbServer, vipps: kreditt ? vipps : null, vapid: notify ? vapid : null, subject: process.env.VAPID_SUBJECT || undefined }) : null;
   const paying = (req) => kreditt && sbBase && req.token && req.user?.id;
   const app = express();
   app.set("trust proxy", 1);
@@ -117,7 +120,7 @@ export function createApp({
     supabase.url && supabase.key ? { supabaseUrl: supabase.url, supabaseKey: supabase.key, ...(notify && vapid && { vapidPublicKey: vapid.publicKey }) } : {},
   ));
 
-  app.get("/api/health", (_req, res) => res.json({ ok: true, passwordRequired: Boolean(password), loginEnabled: Boolean(verifyToken) }));
+  app.get("/api/health", (_req, res) => { jobs?.tick(); res.json({ ok: true, passwordRequired: Boolean(password), loginEnabled: Boolean(verifyToken) }); });
 
   const access = requireAccess({ password, verifyToken });
   app.post("/api/identify", access, rateLimit(maxPerHour), async (req, res) => {
