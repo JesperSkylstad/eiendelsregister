@@ -130,11 +130,11 @@ test("supabaseVerifier sjekker e-post mot ALLOWED_EMAILS", async () => {
     return { ok, json: async () => ({ email }) };
   };
   const cfg = { url: "https://x.supabase.co/", key: "k", allowedEmails: ["Meg@Example.com", ""] };
-  assert.equal(await supabaseVerifier(cfg, fake("meg@example.com"))("tok"), true);
+  assert.equal((await supabaseVerifier(cfg, fake("meg@example.com"))("tok")).free, true);
   assert.equal(await supabaseVerifier(cfg, fake("annen@example.com"))("tok"), false);
   assert.equal(await supabaseVerifier(cfg, fake("meg@example.com", false))("tok"), false);
-  assert.equal(await supabaseVerifier({ ...cfg, allowedEmails: [] }, fake("hvem@som.helst"))("tok"), true);
-  assert.equal(await supabaseVerifier(cfg, fake("invitert@example.com", true, true))("tok"), true);
+  assert.equal((await supabaseVerifier({ ...cfg, allowedEmails: [] }, fake("hvem@som.helst"))("tok")).free, false);
+  assert.deepEqual(await supabaseVerifier(cfg, fake("invitert@example.com", true, true))("tok"), { id: undefined, email: "invitert@example.com", free: false });
   assert.equal(supabaseVerifier({}), null);
 });
 
@@ -205,4 +205,74 @@ test("én ting: egen instruks, bare én oppføring og ingen ramme", async () => 
   assert.equal(r.gjenstander.length, 1);
   assert.equal(r.gjenstander[0].boks, null);
   assert.throws(() => validateImage({ image: PNG, mediaType: "image/png", mode: "alle" }), InputError);
+});
+
+test("kreditt: pakkene dekker bare kostnad og gebyr", async () => {
+  const { packages } = await import("../vipps.js");
+  assert.deepEqual(packages(), [{ kr: 20, bilder: 1850 }, { kr: 50, bilder: 4775 }, { kr: 100, bilder: 9651 }]);
+});
+
+test("kreditt: tom saldo gir 402, vellykket bilde trekker ett, eiere er gratis", async () => {
+  let saldo = 1; const rpc = [];
+  const fetchFn = async (u) => {
+    rpc.push(u.split("/rpc/")[1]);
+    if (u.endsWith("min_kreditt")) return { ok: true, json: async () => saldo };
+    if (u.endsWith("bruk_bilde")) { saldo--; return { ok: true, json: async () => saldo }; }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  const verifyToken = async (t) => t === "eier" ? { id: "e", email: "e@x", free: true } : { id: "u", email: "u@x", free: false };
+  await withServer({ password: "", verifyToken, kreditt: true, supabase: { url: "https://s.co", key: "k" }, fetchFn, identifyFn: async () => ({ gjenstander: [] }) }, async (url) => {
+    const call = (tok) => fetch(url + "/api/identify", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${tok}` }, body: "{}" });
+    const a = await call("bruker"); assert.equal(a.status, 200); assert.equal((await a.json()).bilderIgjen, 0);
+    const b = await call("bruker"); assert.equal(b.status, 402);
+    const c = await call("eier"); assert.equal(c.status, 200);
+    assert.deepEqual(rpc, ["min_kreditt", "bruk_bilde", "min_kreditt"]);
+    const k = await (await fetch(url + "/api/kreditt", { headers: { authorization: "Bearer eier" } })).json();
+    assert.equal(k.gratis, true);
+  });
+});
+
+test("vipps: godkjent betaling trekkes og fullføres én gang", async () => {
+  const ref = "eiendel-6f1c1f9e-2b7a-4c1e-9a7e-0d6b2f3c4a5b";
+  const calls = []; let status = "startet";
+  const fetchFn = async (u, o = {}) => {
+    calls.push([o.method || "GET", u.replace("https://s.co", "")]);
+    if (u.includes("/rest/v1/kjop?")) return { ok: true, status: 200, json: async () => [{ user_id: "u", belop_ore: 2000, bilder: 1850, status }] };
+    if (u.endsWith("fullfor_kjop")) { status = "betalt"; return { ok: true, status: 200, json: async () => 1900 }; }
+    if (u.endsWith("min_kreditt")) return { ok: true, json: async () => 1900 };
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  const vcalls = [];
+  const vipps = { get: async () => ({ state: "AUTHORIZED" }), capture: async (r, ore) => vcalls.push(["capture", r, ore]), create: async () => ({}) };
+  const verifyToken = async () => ({ id: "u", email: "u@x", free: false });
+  await withServer({ password: "", verifyToken, kreditt: true, supabase: { url: "https://s.co", key: "k" }, serviceKey: "svc", vipps, fetchFn }, async (url) => {
+    const get = () => fetch(`${url}/api/vipps/status/${ref}`, { headers: { authorization: "Bearer t" } }).then((r) => r.json());
+    assert.deepEqual(await get(), { status: "betalt", bilder: 1850, saldo: 1900 });
+    assert.deepEqual(vcalls, [["capture", ref, 2000]]);
+    const again = await get();
+    assert.equal(again.status, "betalt"); assert.equal(vcalls.length, 1);
+    const bad = await fetch(`${url}/api/vipps/status/xyz`, { headers: { authorization: "Bearer t" } });
+    assert.equal(bad.status, 400);
+  });
+});
+
+test("vipps-klient: henter token og sender riktig betaling", async () => {
+  const { vippsClient } = await import("../vipps.js");
+  const calls = [];
+  const fetchFn = async (u, o) => {
+    calls.push({ u, h: o.headers, b: o.body && JSON.parse(o.body) });
+    if (u.endsWith("/accesstoken/get")) return { ok: true, json: async () => ({ access_token: "AT", expires_in: 3600 }) };
+    return { ok: true, json: async () => ({ redirectUrl: "https://vipps/pay", reference: "r" }) };
+  };
+  const v = vippsClient({ clientId: "c", clientSecret: "s", subKey: "k", msn: "123", base: "https://apitest.vipps.no" }, fetchFn);
+  const p = await v.create({ reference: "eiendel-x", ore: 2000, returnUrl: "https://app/?betaling=eiendel-x", text: "1850 bilder" });
+  assert.equal(p.redirectUrl, "https://vipps/pay");
+  assert.equal(calls[0].h.client_id, "c");
+  assert.equal(calls[1].u, "https://apitest.vipps.no/epayment/v1/payments");
+  assert.equal(calls[1].h.authorization, "Bearer AT");
+  assert.equal(calls[1].h["Idempotency-Key"], "eiendel-x");
+  assert.deepEqual(calls[1].b.amount, { currency: "NOK", value: 2000 });
+  assert.equal(calls[1].b.userFlow, "WEB_REDIRECT");
+  await v.get("eiendel-x");
+  assert.equal(calls.length, 3); // token gjenbrukes
 });
