@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Eiendelsregister</title>
+<meta name="claude:search" content="Et eiendelsregister der du tar eller laster opp et bilde av en ting, får den gjenkjent med KI og lagrer den i en liste med kategori og anslått verdi. Fungerer som en enkel innboliste for forsikring eller oversikt over hjemmet. Ren, hvit layout med teal aksent og en liste over registrerte eiendeler med samlet verdi.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:wght@400;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1416);--ink:light-dark(#14161a,#e8eeee);--mut:light-dark(#5b6168,#9aa7aa);--rule:light-dark(#dfe3e6,#24323a);--acc:#0b5d63;--acc2:light-dark(#0b5d63,#4fb3ba);--card:light-dark(#f4f7f7,#131e21)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Libre Caslon Text",Georgia,serif;font-weight:400;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,6vw,48px)}h2{font-size:26px}
+header{border-bottom:1px solid var(--rule);padding:28px 16px 20px}
+.w{max-width:1240px;margin:0 auto}
+header p{margin:8px 0 0;color:var(--mut);max-width:62ch}
+main{padding:24px 16px 60px;display:grid;gap:32px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){main{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}}
+.drop{border:2px dashed var(--rule);border-radius:14px;min-height:260px;display:grid;place-items:center;text-align:center;padding:20px;cursor:pointer;background:var(--card);position:relative;overflow:hidden}
+.drop.over{border-color:var(--acc2)}
+.drop img{max-width:100%;max-height:360px;border-radius:8px;display:block}
+.drop svg{width:64px;height:64px;color:var(--acc2)}
+button,.btn{font:600 15px Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer}
+button.p{background:var(--acc);border-color:var(--acc);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,.drop:focus-visible{outline:3px solid var(--acc2);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+form{display:grid;gap:12px;margin-top:20px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+form .f{grid-column:1/-1}
+label{display:grid;gap:4px;font-size:13px;color:var(--mut)}
+input,select,textarea{font:16px Inter,sans-serif;padding:10px 12px;border-radius:8px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);width:100%}
+textarea{min-height:70px;resize:vertical}
+.note{font-size:13px;color:var(--mut);margin:8px 0 0}
+.status{margin-top:12px;font-size:15px;color:var(--acc2);min-height:1.5em}
+.err{color:#c0392b}
+.sum{display:flex;flex-wrap:wrap;gap:28px;padding:14px 0;border-top:3px solid var(--acc);border-bottom:1px solid var(--rule);margin:14px 0}
+.sum b{display:block;font:400 32px "Libre Caslon Text",serif;line-height:1.1}
+.sum span{font-size:13px;color:var(--mut)}
+.tools{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px}
+.tools input{flex:1 1 180px;width:auto}.tools select{flex:0 1 180px;width:auto}
+ul{list-style:none;margin:0;padding:0}
+li.it{display:grid;grid-template-columns:72px minmax(0,1fr) auto;gap:14px;align-items:center;padding:12px 0;border-bottom:1px solid var(--rule)}
+li.it img,li.it .ph{width:72px;height:72px;object-fit:cover;border-radius:8px;background:var(--card)}
+.nm{font-weight:600}.meta{font-size:13px;color:var(--mut)}
+.val{font:400 18px "Libre Caslon Text",serif;text-align:end}
+.val button{display:block;margin:6px 0 0 auto;min-height:36px;font-size:13px;padding:0 10px}
+.empty{color:var(--mut);padding:30px 0;text-align:center}
+.bar{height:8px;border-radius:4px;background:var(--rule);overflow:hidden;margin-top:3px}.bar i{display:block;height:100%;background:var(--acc2)}
+.cats{display:grid;gap:8px;margin:0 0 18px}.cats div{font-size:13px}
+@media(prefers-reduced-motion:no-preference){.spin{animation:s 1s linear infinite}@keyframes s{to{transform:rotate(360deg)}}}
+</style>
+</head>
+<body>
+<header><div class="w">
+<h1>Eiendelsregister</h1>
+<p>Ta eller last opp et bilde av en ting. Claude gjenkjenner den, foreslår kategori og verdi, og du lagrer den i listen.</p>
+</div></header>
+<main class="w">
+<section>
+<h2>Ny eiendel</h2>
+<div class="drop" id="drop" tabindex="0" role="button" aria-label="Velg eller ta bilde">
+<div id="dropIn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h3l2-3h8l2 3h3v11H3z"/><circle cx="12" cy="13" r="4"/></svg>
+<p><strong>Trykk for å ta bilde</strong><br><span class="note">eller dra et bilde hit</span></p></div>
+</div>
+<input type="file" id="file" accept="image/*" capture="environment" hidden>
+<div class="row"><button class="p" id="go" disabled>Gjenkjenn med KI</button><button id="reset">Nullstill</button></div>
+<div class="status" id="st" aria-live="polite"></div>
+<form id="fm" hidden>
+<label class="f">Navn<input id="f_name" required></label>
+<label>Kategori<select id="f_cat"></select></label>
+<label>Merke / modell<input id="f_brand"></label>
+<label>Anslått verdi (kr)<input id="f_value" type="number" min="0" step="1" inputmode="numeric"></label>
+<label>Tilstand<select id="f_cond"><option>Ny</option><option>Som ny</option><option>Pent brukt</option><option>Brukt</option><option>Slitt</option></select></label>
+<label>Rom / plassering<input id="f_room" placeholder="f.eks. stue"></label>
+<label>Kjøpsår<input id="f_year" type="number" min="1900" max="2100" inputmode="numeric"></label>
+<label class="f">Beskrivelse<textarea id="f_desc"></textarea></label>
+<div class="f row" style="margin:0"><button class="p" type="submit">Lagre i listen</button></div>
+<p class="note f" id="conf"></p>
+</form>
+</section>
+<section>
+<h2>Mine eiendeler</h2>
+<div class="sum"><div><b id="tot">0 kr</b><span>samlet anslått verdi</span></div><div><b id="cnt">0</b><span>eiendeler</span></div></div>
+<div class="cats" id="cats"></div>
+<div class="tools"><input id="q" type="search" placeholder="Søk" aria-label="Søk"><select id="fc" aria-label="Filtrer kategori"><option value="">Alle kategorier</option></select><button id="copy">Kopier som CSV</button></div>
+<p class="note" id="where"></p>
+<ul id="list"></ul>
+</section>
+</main>
+<script>
+{
+const CATS=["Elektronikk","Møbler","Hvitevarer","Klær og sko","Smykker og klokker","Kunst og interiør","Sport og fritid","Verktøy","Kjøkkenutstyr","Instrumenter","Bøker og media","Kjøretøy","Annet"];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const kr=n=>new Intl.NumberFormat("nb-NO",{maximumFractionDigits:0}).format(n||0)+" kr";
+$("f_cat").innerHTML=CATS.map(c=>`<option>${c}</option>`).join("");
+$("fc").innerHTML+=CATS.map(c=>`<option>${c}</option>`).join("");
+let img=null,thumb=null,items=[],db=null,col=null,sample=null;
+const LS="eiendeler-v1";
+const st=(t,e)=>{$("st").textContent=t;$("st").className="status"+(e?" err":"")};
+
+function scale(file,max,q){return new Promise((res,rej)=>{const u=URL.createObjectURL(file);const im=new Image();im.onload=()=>{const r=Math.min(1,max/Math.max(im.width,im.height));const c=document.createElement("canvas");c.width=Math.round(im.width*r);c.height=Math.round(im.height*r);c.getContext("2d").drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(b=>res({blob:b,url:c.toDataURL("image/jpeg",q)}),"image/jpeg",q)};im.onerror=rej;im.src=u})}
+
+async function pick(file){
+  if(!file||!file.type.startsWith("image/")){st("Velg en bildefil.",1);return}
+  try{
+    const big=await scale(file,1280,.85);const sm=await scale(file,240,.7);
+    img=big.blob;thumb=sm.url;
+    $("dropIn").innerHTML=`<img alt="Valgt bilde" src="${big.url}">`;
+    $("go").disabled=!sample;st(sample?"Bildet er klart. Trykk «Gjenkjenn med KI».":"Bildet er klart. KI er ikke tilgjengelig her, så fyll inn feltene selv.");
+    if(!sample)showForm({});
+  }catch(e){st("Klarte ikke å lese bildet.",1)}
+}
+$("drop").onclick=()=>$("file").click();
+$("drop").onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();$("file").click()}};
+$("file").onchange=e=>pick(e.target.files[0]);
+$("drop").ondragover=e=>{e.preventDefault();$("drop").classList.add("over")};
+$("drop").ondragleave=()=>$("drop").classList.remove("over");
+$("drop").ondrop=e=>{e.preventDefault();$("drop").classList.remove("over");pick(e.dataTransfer.files[0])};
+$("reset").onclick=reset;
+function reset(){img=thumb=null;$("file").value="";$("fm").hidden=true;$("fm").reset();$("go").disabled=true;st("");$("dropIn").innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h3l2-3h8l2 3h3v11H3z"/><circle cx="12" cy="13" r="4"/></svg><p><strong>Trykk for å ta bilde</strong><br><span class="note">eller dra et bilde hit</span></p>`}
+
+function showForm(r){
+  $("fm").hidden=false;
+  $("f_name").value=r.navn||"";$("f_cat").value=CATS.includes(r.kategori)?r.kategori:"Annet";
+  $("f_brand").value=[r.merke,r.modell].filter(Boolean).join(" ");
+  $("f_value").value=r.verdi_nok?Math.round(r.verdi_nok):"";
+  if(r.tilstand)$("f_cond").value=["Ny","Som ny","Pent brukt","Brukt","Slitt"].includes(r.tilstand)?r.tilstand:"Brukt";
+  $("f_desc").value=r.beskrivelse||"";
+  $("conf").textContent=r.sikkerhet!=null?`KI-sikkerhet: ${Math.round(r.sikkerhet*100)} %. Verdien er et grovt anslag for brukt pris i Norge. Sjekk og rett før du lagrer.`:"";
+}
+
+$("go").onclick=async()=>{
+  if(!img||!sample)return;
+  $("go").disabled=true;st("Analyserer bildet …");
+  const prompt=`Du hjelper en person i Norge med å registrere eiendeler for forsikring og oversikt. Se på bildet og identifiser hovedgjenstanden.
+Svar KUN med JSON på denne formen:
+{"navn":"kort norsk navn","kategori":"én av: ${CATS.join(", ")}","merke":"eller null","modell":"eller null","tilstand":"én av: Ny, Som ny, Pent brukt, Brukt, Slitt","verdi_nok":tall (anslått bruktverdi i norske kroner),"beskrivelse":"1-2 setninger på norsk med kjennetegn som farge, materiale, størrelse","sikkerhet":tall mellom 0 og 1}
+Hvis du ikke ser noen tydelig gjenstand, sett sikkerhet lavt og forklar i beskrivelse.`;
+  try{
+    const r=await sample.json(prompt,{images:[img],modelTier:"default"});
+    showForm(r||{});st("Forslag klart. Sjekk feltene og lagre.");
+  }catch(e){
+    if(e&&e.code==="not_granted"){st("Du må gi tillatelse til at siden kan spørre Claude. Du kan også fylle inn feltene selv.",1)}
+    else if(e&&e.code==="rate_limited"){st("For mange forespørsler akkurat nå. Prøv igjen om litt.",1)}
+    else st("Gjenkjenningen feilet. Fyll inn feltene selv, eller prøv igjen.",1);
+    showForm({});
+  }finally{$("go").disabled=!img}
+};
+
+$("fm").onsubmit=async e=>{
+  e.preventDefault();
+  const it={id:"i"+Date.now().toString(36)+Math.random().toString(36).slice(2,6),navn:$("f_name").value.trim(),kategori:$("f_cat").value,merke:$("f_brand").value.trim(),verdi:+$("f_value").value||0,tilstand:$("f_cond").value,rom:$("f_room").value.trim(),aar:+$("f_year").value||null,beskrivelse:$("f_desc").value.trim(),bilde:thumb||"",lagret:new Date().toISOString()};
+  if(!it.navn)return;
+  try{await save(it);st(`«${it.navn}» er lagret.`);reset();st(`«${it.navn}» er lagret.`)}catch(err){st("Kunne ikke lagre. Prøv igjen.",1)}
+};
+
+async function save(it){
+  if(col){await col.doc(it.id).set(it)}
+  else{items.unshift(it);writeLS();render()}
+}
+async function del(id){
+  if(col){await col.doc(id).delete()}
+  else{items=items.filter(i=>i.id!==id);writeLS();render()}
+}
+function writeLS(){try{localStorage.setItem(LS,JSON.stringify(items))}catch(e){}}
+function readLS(){try{return JSON.parse(localStorage.getItem(LS)||"[]")}catch(e){return[]}}
+
+function render(){
+  const q=$("q").value.toLowerCase(),fc=$("fc").value;
+  const tot=items.reduce((s,i)=>s+(i.verdi||0),0);
+  $("tot").textContent=kr(tot);$("cnt").textContent=items.length;
+  const by={};items.forEach(i=>by[i.kategori]=(by[i.kategori]||0)+(i.verdi||0));
+  const top=Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,5);
+  $("cats").innerHTML=tot?top.map(([c,v])=>`<div>${esc(c)} · ${kr(v)}<div class="bar"><i style="width:${(v/tot*100).toFixed(1)}%"></i></div></div>`).join(""):"";
+  const vis=items.filter(i=>(!fc||i.kategori===fc)&&(!q||[i.navn,i.merke,i.rom,i.beskrivelse,i.kategori].join(" ").toLowerCase().includes(q)));
+  $("list").innerHTML=vis.length?vis.map(i=>`<li class="it">${i.bilde&&i.bilde.startsWith("data:image/")?`<img alt="" src="${esc(i.bilde)}">`:`<div class="ph"></div>`}<div><div class="nm">${esc(i.navn)}</div><div class="meta">${esc([i.kategori,i.merke,i.tilstand,i.rom].filter(Boolean).join(" · "))}</div>${i.beskrivelse?`<div class="meta">${esc(i.beskrivelse)}</div>`:""}</div><div class="val">${kr(i.verdi)}<button data-del="${esc(i.id)}" aria-label="Slett ${esc(i.navn)}">Slett</button></div></li>`).join(""):`<li class="empty">${items.length?"Ingen treff.":"Ingen eiendeler ennå. Ta et bilde for å starte."}</li>`;
+}
+$("list").onclick=e=>{const b=e.target.closest("[data-del]");if(!b)return;if(b.dataset.c){del(b.dataset.del)}else{b.dataset.c=1;b.textContent="Bekreft"}};
+$("q").oninput=render;$("fc").onchange=render;
+$("copy").onclick=async()=>{
+  const h=["Navn","Kategori","Merke/modell","Tilstand","Rom","Kjøpsår","Verdi (kr)","Beskrivelse","Lagret"];
+  const rows=items.map(i=>[i.navn,i.kategori,i.merke,i.tilstand,i.rom,i.aar||"",i.verdi,i.beskrivelse,(i.lagret||"").slice(0,10)]);
+  const csv=[h,...rows].map(r=>r.map(v=>`"${String(v??"").replace(/"/g,'""')}"`).join(";")).join("\n");
+  try{await navigator.clipboard.writeText(csv);$("copy").textContent="Kopiert!"}catch(e){$("copy").textContent="Kunne ikke kopiere"}
+  setTimeout(()=>$("copy").textContent="Kopier som CSV",2000);
+};
+
+items=readLS();render();
+$("where").textContent="Lagres foreløpig bare i denne nettleseren.";
+
+if(window.claude&&claude.use){
+  claude.use("sample").then(s=>{sample=s;if(img)$("go").disabled=!s;if(!s)$("go").title="KI er ikke tilgjengelig i denne visningen"}).catch(()=>{});
+  Promise.all([claude.use("db"),claude.use("user")]).then(async([d,u])=>{
+    if(!d||!u)return;
+    const id=await u.id();if(!id)return;
+    db=d;col=db.collection("data/users/"+id+"/lists/eiendeler");
+    const t=setTimeout(()=>{$("where").textContent="Fikk ikke kontakt med lagringen. Viser lokal kopi."},10000);
+    col.onSnapshot(snap=>{clearTimeout(t);items=snap.docs.map(d=>d.data()).sort((a,b)=>(b.lagret||"").localeCompare(a.lagret||""));$("where").textContent="Lagres privat på din Claude-konto, synlig på alle enhetene dine.";render()},()=>{clearTimeout(t);col=null;$("where").textContent="Lagring utilgjengelig. Lagres bare i denne nettleseren."});
+  }).catch(()=>{});
+}
+}
+</script>
+</body>
+</html>
