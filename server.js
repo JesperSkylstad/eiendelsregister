@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { identify, estimate, InputError } from "./identify.js";
 import { vapidKeys, createNotifier } from "./push.js";
+import { selger as selgerFraEnv, omSide, salgsbetingelser } from "./sider.js";
 import { packages, vippsConfig, vippsClient, newReference, REF } from "./vipps.js";
 
 const digest = (s) => createHash("sha256").update(String(s)).digest();
@@ -86,6 +87,7 @@ export function createApp({
   serviceKey = process.env.SUPABASE_SERVICE_KEY,
   vipps = vippsConfig() && vippsClient(vippsConfig()),
   fetchFn = fetch,
+  selger = selgerFraEnv(),
 } = {}) {
   const sbBase = (supabase.url || "").replace(/\/$/, "");
   // Kall mot Supabase som brukeren selv (radtilgang gjelder) eller som server (service-nøkkel).
@@ -104,6 +106,8 @@ export function createApp({
   app.set("trust proxy", 1);
   app.use(express.json({ limit: "8mb" }));
   app.use(express.static(fileURLToPath(new URL("./public", import.meta.url))));
+  app.get("/om", (_req, res) => res.type("html").send(omSide(selger, pakker, startpakke)));
+  app.get("/salgsbetingelser", (_req, res) => res.type("html").send(salgsbetingelser(selger, pakker)));
   app.get("/vendor/supabase.js", (_req, res) => res.sendFile(fileURLToPath(new URL("./node_modules/@supabase/supabase-js/dist/umd/supabase.js", import.meta.url))));
 
   // Offentlige verdier appen trenger for å snakke med Supabase (nøkkelen er den publiserbare).
